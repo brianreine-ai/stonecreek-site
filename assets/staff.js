@@ -54,8 +54,8 @@
   }
   function money(n) { return n == null || n === "" ? "" : "$" + Number(n).toLocaleString("en-US", { maximumFractionDigits: 2 }); }
   function show(id) {
-    ["loading", "signin", "recover", "nostaff", "app", "password"].forEach(function (s) { $(s).hidden = (s !== id); });
-    $("who").hidden = !(id === "app" || id === "nostaff" || id === "password");
+    ["loading", "signin", "recover", "nostaff", "app", "password-screen"].forEach(function (s) { $(s).hidden = (s !== id); });
+    $("who").hidden = !(id === "app" || id === "nostaff" || id === "password-screen");
     $("open-password").hidden = !(id === "app");
   }
   function err(id, msg) { var e = $(id); e.textContent = msg || ""; e.hidden = !msg; }
@@ -93,7 +93,7 @@
   // ---------- change password (needs an active staff session; no email, no current password) ----------
   function openPassword() {
     $("password-form").reset(); err("password-error", ""); $("password-success").hidden = true;
-    show("password");
+    show("password-screen");
     if (location.hash !== "#password") history.replaceState(null, "", "#password");
     $("new-password").focus();
   }
