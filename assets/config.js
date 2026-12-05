@@ -1,8 +1,11 @@
 // Stage 1 settings. Nothing here is secret (all of it is visible on the public site).
 // Items marked PENDING wait on Brian's answers. Leave "" to hide that part of the page.
 window.SC_CONFIG = {
-  // Set after the Supabase project exists, e.g. "https://abcd1234.supabase.co/functions/v1"
-  FUNCTIONS_URL: "",
+  // Supabase project stone-creek (dqgvhwyqsyzgwojsnhhd), Edge Functions base URL
+  FUNCTIONS_URL: "https://dqgvhwyqsyzgwojsnhhd.supabase.co/functions/v1",
+  // Supabase publishable (anon) key. Public by design; RLS protects the data.
+  SUPABASE_URL: "https://dqgvhwyqsyzgwojsnhhd.supabase.co",
+  SUPABASE_PUBLISHABLE_KEY: "sb_publishable_noWyLi44IZ2LyMYpo92WEg_0figc4Ve",
   // Cloudflare Turnstile SITE key (public). Cloudflare's always-pass test key for local trials: 1x00000000000000000000AA
   TURNSTILE_SITE_KEY: "0x4AAAAAAGhLOcmxi9gGpiDp",
 

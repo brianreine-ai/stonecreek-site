@@ -1,6 +1,6 @@
 -- =====================================================================
 -- Stone Creek Apartments, Stage 1: applications + maintenance requests
--- DRAFT. NOT APPLIED to any database. Review before running.
+-- APPLIED Dec 5, 2026 to Supabase project stone-creek (dqgvhwyqsyzgwojsnhhd), in two migrations (base + advisor fixes at the end of this file).
 -- Target: a NEW dedicated Supabase project on the Pro plan.
 --
 -- HARD RULES BAKED IN
@@ -317,3 +317,41 @@ create policy maintenance_photos_staff_read on storage.objects
 
 -- ---------- retention note --------------------------------------------
 -- Suggested (needs Brian's OK): delete denied/withdrawn applications after 12 months.
+-- ---------- advisor fixes (applied after first Supabase advisor run, Dec 5 2026) ----
+
+-- 1. Pin search_path on plain functions
+alter function public.set_updated_at()        set search_path = '';
+alter function public.looks_sensitive(text)   set search_path = '';
+alter function public.applications_guard()    set search_path = '';
+alter function public.maintenance_guard()     set search_path = '';
+
+-- 2. SECURITY DEFINER functions: nobody calls them over the API except signed-in
+--    staff checks inside RLS (is_staff / staff_role). Trigger-only ones get no API access at all.
+revoke execute on function public.is_staff(text[])   from public, anon;
+revoke execute on function public.staff_role()       from public, anon;
+revoke execute on function public.log_created()      from public, anon, authenticated;
+revoke execute on function public.log_status_change() from public, anon, authenticated;
+grant  execute on function public.is_staff(text[])   to authenticated;
+grant  execute on function public.staff_role()       to authenticated;
+
+-- 3. staff_roles policies: evaluate auth.uid() once, and one SELECT policy only
+drop policy staff_roles_read_own on public.staff_roles;
+drop policy staff_roles_admin_write on public.staff_roles;
+create policy staff_roles_read on public.staff_roles
+  for select to authenticated
+  using (user_id = (select auth.uid()) or public.is_staff(array['admin']));
+create policy staff_roles_admin_insert on public.staff_roles
+  for insert to authenticated with check (public.is_staff(array['admin']));
+create policy staff_roles_admin_update on public.staff_roles
+  for update to authenticated
+  using (public.is_staff(array['admin'])) with check (public.is_staff(array['admin']));
+create policy staff_roles_admin_delete on public.staff_roles
+  for delete to authenticated using (public.is_staff(array['admin']));
+
+-- 4. Index the staff foreign keys
+create index applications_decided_by_idx      on public.applications (decided_by);
+create index maintenance_assigned_to_idx      on public.maintenance_requests (assigned_to);
+
+-- 5. submission_attempts: explicit "nobody" policy (service role bypasses RLS)
+create policy submission_attempts_no_access on public.submission_attempts
+  for all to anon, authenticated using (false) with check (false);
