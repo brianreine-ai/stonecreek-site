@@ -16,4 +16,6 @@ Go-live checklist (each step needs Brian's OK where marked)
 8. Test end to end with Turnstile test keys, then real keys. Confirm a real photo upload works (signed-upload request shape is unverified).
 9. Merge `stage1` to `main` only after Brian approves the look. [publish OK needed]
 
-Not in this branch: staff review screen (Stage 1 still needs one for Brandie), email alerts are coded but OFF (ALERTS_ENABLED secret unset; needs SMTP creds), screening vendor link, fee collection.
+Staff screen: `../staff/index.html`, `../assets/staff.js|staff.css`, vendored `../assets/vendor/supabase-js-2.120.0.umd.js` (pinned, sha256 41d8bb73...1e474). Email + password sign-in; no signups. Add a person: create the Auth user in Supabase (Auth > Users, signups OFF), then `insert into public.staff_roles (user_id, role, display_name) values ('<uuid>','manager','Brandie');`. Roles: admin and manager see applications + repairs; maintenance sees repairs only.
+
+Not in this branch: email alerts are coded but OFF (ALERTS_ENABLED secret unset; needs SMTP creds), screening vendor link, fee collection.

@@ -355,3 +355,88 @@ create index maintenance_assigned_to_idx      on public.maintenance_requests (as
 -- 5. submission_attempts: explicit "nobody" policy (service role bypasses RLS)
 create policy submission_attempts_no_access on public.submission_attempts
   for all to anon, authenticated using (false) with check (false);
+
+-- ---------- staff screen migration "stage1_staff_screen" (applied Dec 5 2026) ----------
+-- 1. staff_notes: append-only internal notes. Author is stamped from the login by trigger; staff cannot edit or delete.
+-- 2. Staff may change only applications.status and maintenance status / scheduled_for / unit_verified (column grants).
+-- 3. applications.decided_by / decided_at are stamped by trigger when status becomes approved or denied.
+create table public.staff_notes (
+  id          bigint generated always as identity primary key,
+  created_at  timestamptz not null default now(),
+  entity      text not null check (entity in ('application','maintenance')),
+  entity_id   uuid not null,
+  author      uuid references auth.users(id) on delete set null,
+  author_name text,
+  body        text not null check (char_length(btrim(body)) between 1 and 2000)
+);
+create index staff_notes_entity_idx on public.staff_notes (entity, entity_id, created_at desc);
+create index staff_notes_author_idx on public.staff_notes (author);
+alter table public.staff_notes enable row level security;
+create policy staff_notes_read on public.staff_notes
+  for select to authenticated
+  using ( (entity = 'application' and public.is_staff(array['admin','manager']))
+       or (entity = 'maintenance' and public.is_staff(array['admin','manager','maintenance'])) );
+create policy staff_notes_insert on public.staff_notes
+  for insert to authenticated
+  with check ( author = (select auth.uid())
+     and ( (entity = 'application' and public.is_staff(array['admin','manager']))
+        or (entity = 'maintenance' and public.is_staff(array['admin','manager','maintenance'])) ) );
+
+create or replace function public.staff_notes_guard()
+returns trigger language plpgsql set search_path = '' as $$
+declare nm text;
+begin
+  new.author := auth.uid();
+  select display_name into nm from public.staff_roles where user_id = auth.uid();
+  new.author_name := nm;
+  new.body := btrim(new.body);
+  if public.looks_sensitive(new.body) then
+    raise exception 'Sensitive number detected (SSN or card-like). Rejected.' using errcode = '22023';
+  end if;
+  if new.entity = 'application' and not exists (select 1 from public.applications where id = new.entity_id) then
+    raise exception 'Unknown application' using errcode = '23503';
+  end if;
+  if new.entity = 'maintenance' and not exists (select 1 from public.maintenance_requests where id = new.entity_id) then
+    raise exception 'Unknown maintenance request' using errcode = '23503';
+  end if;
+  return new;
+end $$;
+create trigger staff_notes_guard_trg before insert on public.staff_notes
+  for each row execute function public.staff_notes_guard();
+
+create or replace function public.log_note_added()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  insert into public.activity_log (actor, entity, entity_id, action, detail)
+  values (new.author, new.entity, new.entity_id, 'note_added', '{}'::jsonb);
+  return new;
+end $$;
+revoke execute on function public.log_note_added() from public, anon, authenticated;
+create trigger staff_notes_log_ins after insert on public.staff_notes
+  for each row execute function public.log_note_added();
+
+revoke all on public.staff_notes from anon;
+revoke update, delete, truncate, references, trigger on public.staff_notes from authenticated;
+revoke insert on public.staff_notes from authenticated;
+grant insert (entity, entity_id, body) on public.staff_notes to authenticated;
+
+revoke update on public.applications, public.maintenance_requests from authenticated;
+grant update (status) on public.applications to authenticated;
+grant update (status, scheduled_for, unit_verified) on public.maintenance_requests to authenticated;
+
+create or replace function public.applications_decide()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  if new.status is distinct from old.status then
+    if new.status in ('approved','denied') then
+      new.decided_by := auth.uid();
+      new.decided_at := now();
+    else
+      new.decided_by := null;
+      new.decided_at := null;
+    end if;
+  end if;
+  return new;
+end $$;
+create trigger applications_decide_trg before update on public.applications
+  for each row execute function public.applications_decide();

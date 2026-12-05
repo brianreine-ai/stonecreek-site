@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Staff | Stone Creek Apartments</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#1d4f91">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://dqgvhwyqsyzgwojsnhhd.supabase.co; connect-src 'self' https://dqgvhwyqsyzgwojsnhhd.supabase.co; base-uri 'self'; form-action 'self'">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231d4f91'/%3E%3Cpath d='M16 6 5 16h3v10h16V16h3z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../assets/forms.css">
+<link rel="stylesheet" href="../assets/staff.css">
+</head>
+<body>
+<header>
+ <div class="wrap">
+  <a href="../" aria-label="Stone Creek Apartments home"><img src="../assets/logo.jpg" alt="Stone Creek Apartments logo" width="409" height="152"></a>
+  <div class="who" id="who" hidden><span id="whoname"></span> <button type="button" class="btn btn-ghost" id="signout">Sign out</button></div>
+ </div>
+</header>
+
+<main class="wrap wide">
+ <div id="demo" class="box warn" hidden><strong>EXAMPLE DATA.</strong> This is a preview with made-up people. Nothing here is real.</div>
+
+ <!-- sign in -->
+ <section id="signin" hidden>
+  <h1>Staff sign in</h1>
+  <p class="lead">For Stone Creek office staff only.</p>
+  <form id="signinform" class="card narrow" autocomplete="on">
+   <div class="field"><label for="email">Email</label><input type="email" id="email" autocomplete="username" required></div>
+   <div class="field"><label for="password">Password</label><input type="password" id="password" autocomplete="current-password" required></div>
+   <div id="signinerr" class="err" role="alert" hidden></div>
+   <button class="btn btn-primary" type="submit" id="signinbtn">Sign in</button>
+   <p><button type="button" class="small-btn" id="forgot">Forgot password?</button></p>
+   <p id="forgotmsg" class="hint" hidden></p>
+  </form>
+ </section>
+
+ <!-- set new password (after reset link) -->
+ <section id="recover" hidden>
+  <h1>Choose a new password</h1>
+  <form id="recoverform" class="card narrow">
+   <div class="field"><label for="newpw">New password (10 or more characters)</label><input type="password" id="newpw" autocomplete="new-password" minlength="10" required></div>
+   <div id="recovererr" class="err" role="alert" hidden></div>
+   <button class="btn btn-primary" type="submit">Save password</button>
+  </form>
+ </section>
+
+ <!-- signed in but not staff -->
+ <section id="nostaff" hidden>
+  <h1>Not set up yet</h1>
+  <div class="box warn">You are signed in, but this login has not been given staff access. Ask the office manager.</div>
+ </section>
+
+ <!-- staff app -->
+ <section id="app" hidden>
+  <div id="listview">
+   <h1>Office</h1>
+   <div class="tabs" role="tablist">
+    <button type="button" role="tab" id="tab-app" class="tab" data-kind="application">Applications <span class="count" id="count-app"></span></button>
+    <button type="button" role="tab" id="tab-mnt" class="tab" data-kind="maintenance">Repair requests <span class="count" id="count-mnt"></span></button>
+   </div>
+   <div class="toolbar">
+    <label for="filter" class="lab">Show</label>
+    <select id="filter"></select>
+    <button type="button" class="btn btn-ghost" id="refresh">Refresh</button>
+   </div>
+   <div id="listmsg" class="hint" aria-live="polite"></div>
+   <ul id="list" class="list"></ul>
+  </div>
+
+  <div id="detailview" hidden>
+   <button type="button" class="small-btn" id="back">&larr; Back to list</button>
+   <div id="detail"></div>
+  </div>
+ </section>
+
+ <div id="loading" class="lead">Loading...</div>
+</main>
+
+<footer><div class="wrap wide">Staff area. Do not share your password. Never type Social Security, bank or card numbers into notes.</div></footer>
+
+<script src="../assets/config.js"></script>
+<script src="../assets/vendor/supabase-js-2.120.0.umd.js"></script>
+<script src="../assets/staff.js"></script>
+</body>
+</html>
