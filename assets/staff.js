@@ -155,6 +155,7 @@
     show("app");
     $("tab-app").hidden = !can("application");
     $("tab-mnt").hidden = !can("maintenance");
+    $("tab-rr").hidden = ["admin", "manager", "finance"].indexOf(state.role) < 0;
     $("tab-app").onclick = function () { openTab("application"); };
     $("tab-mnt").onclick = function () { openTab("maintenance"); };
     $("refresh").onclick = function () { loadList(); };

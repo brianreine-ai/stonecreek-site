@@ -19,3 +19,5 @@ Go-live checklist (each step needs Brian's OK where marked)
 Staff screen: `../staff/index.html`, `../assets/staff.js|staff.css`, vendored `../assets/vendor/supabase-js-2.120.0.umd.js` (pinned, sha256 41d8bb73...1e474). Email + password sign-in; no signups. Add a person: create the Auth user in Supabase (Auth > Users, signups OFF), then `insert into public.staff_roles (user_id, role, display_name) values ('<uuid>','manager','Brandie');`. Roles: admin and manager see applications + repairs; maintenance sees repairs only.
 
 Not in this branch: email alerts are coded but OFF (ALERTS_ENABLED secret unset; needs SMTP creds), screening vendor link, fee collection.
+
+Stage 2a (rent roll): `stage2_rentroll.sql` adds units, residents, leases, lease_residents, data_sources and the `rent_roll` view (staff read only: admin, manager, finance; no anon access). Staff page: `../staff/rent-roll/` (`../assets/rentroll.js|css`). The resident data itself is loaded straight into Supabase and is never kept in this repo. Loaded Dec 5, 2026 from Brandie's PropertyBoss Rent Roll A410 (as of 11/19/2026) and Current Lease Listing A158 (11/18/2026), Stone Creek only.
