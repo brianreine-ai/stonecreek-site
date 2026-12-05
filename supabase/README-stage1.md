@@ -1,4 +1,4 @@
-# Stage 1 build notes (DRAFT, branch `stage1`, not applied, not deployed, not pushed)
+# Stage 1 build notes (branch `stage1`; backend live on Supabase project stone-creek, not published to main)
 
 Files
 - `stage1_schema.sql`  tables, guards, RLS, private photo bucket. Tested locally on an empty Postgres (PGlite) with stubbed auth/storage.
@@ -16,4 +16,4 @@ Go-live checklist (each step needs Brian's OK where marked)
 8. Test end to end with Turnstile test keys, then real keys. Confirm a real photo upload works (signed-upload request shape is unverified).
 9. Merge `stage1` to `main` only after Brian approves the look. [publish OK needed]
 
-Not in this branch: staff review screen (Stage 1 still needs one for Brandie), any email/text alerts (off until Brian approves), screening vendor link, fee collection.
+Not in this branch: staff review screen (Stage 1 still needs one for Brandie), email alerts are coded but OFF (ALERTS_ENABLED secret unset; needs SMTP creds), screening vendor link, fee collection.

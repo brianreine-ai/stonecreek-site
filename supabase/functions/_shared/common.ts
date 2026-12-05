@@ -1,7 +1,12 @@
-// Shared helpers for the Stage 1 Edge Functions. DRAFT: not deployed.
+// Shared helpers for the Stage 1 Edge Functions.
 // Secrets (set in Supabase, never in this repo):
 //   TURNSTILE_SECRET   Cloudflare Turnstile secret key
 //   RATE_SALT          random string used to hash IPs
+//   Alerts (all optional; alerts stay OFF unless ALERTS_ENABLED is exactly "true"):
+//     ALERTS_ENABLED   "true" to turn on the staff alert email
+//     ALERT_SMTP_USER  Gmail/Workspace mailbox that sends the alert (e.g. rent@stonecreekapartmentsslidell.com)
+//     ALERT_SMTP_PASS  16-character Google app password for that mailbox
+//     ALERT_TO         where alerts go (default rent@stonecreekapartmentsslidell.com)
 //   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY  (provided by Supabase automatically)
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -95,4 +100,45 @@ export async function rateLimitOk(
   if ((count ?? 0) >= limit) return false;
   await db.from("submission_attempts").insert({ kind, ip_hash: ipHash });
   return true;
+}
+
+// ---------- staff alert email (OFF until ALERTS_ENABLED=true and SMTP creds are set) ----------
+// Short, no description text, never any SSN/card/DOB data (we never collect them).
+// Failures are logged and swallowed: an alert problem must never fail a submission.
+function oneLine(v: string): string {
+  return v.replace(/[\r\n]+/g, " ").slice(0, 120);
+}
+
+export function alertsEnabled(): boolean {
+  return Deno.env.get("ALERTS_ENABLED") === "true" &&
+    !!Deno.env.get("ALERT_SMTP_USER") && !!Deno.env.get("ALERT_SMTP_PASS");
+}
+
+export async function sendAlert(
+  subject: string,
+  fields: [string, string][],
+): Promise<void> {
+  if (!alertsEnabled()) return;
+  try {
+    const { SMTPClient } = await import("https://deno.land/x/denomailer@1.6.0/mod.ts");
+    const user = Deno.env.get("ALERT_SMTP_USER")!;
+    const to = Deno.env.get("ALERT_TO") ?? "rent@stonecreekapartmentsslidell.com";
+    const when = new Date().toLocaleString("en-US", { timeZone: "America/Chicago", dateStyle: "medium", timeStyle: "short" }) + " Central";
+    const body = fields.map(([k, v]) => `${k}: ${oneLine(v)}`).join("\n") +
+      `\nReceived: ${when}\n\nSee the staff screen for details.\n`;
+    const client = new SMTPClient({
+      connection: { hostname: "smtp.gmail.com", port: 465, tls: true, auth: { username: user, password: Deno.env.get("ALERT_SMTP_PASS")! } },
+    });
+    await client.send({ from: `Stone Creek Alerts <${user}>`, to, subject: oneLine(subject), content: body });
+    await client.close();
+  } catch (e) {
+    console.error("alert email failed", e instanceof Error ? e.message : "unknown");
+  }
+}
+
+// Run in the background after the response when the platform allows it.
+export function background(p: Promise<unknown>): void {
+  // deno-lint-ignore no-explicit-any
+  const rt = (globalThis as any).EdgeRuntime;
+  if (rt?.waitUntil) rt.waitUntil(p); else p.catch(() => {});
 }

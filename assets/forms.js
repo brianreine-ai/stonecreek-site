@@ -8,6 +8,7 @@
 
   // Fill the shared header/footer/phone bits from config
   document.querySelectorAll('[data-phone]').forEach(function(a){a.textContent=C.OFFICE_PHONE_DISPLAY;a.href='tel:'+C.OFFICE_PHONE_TEL});
+  document.querySelectorAll('[data-email]').forEach(function(a){if(C.OFFICE_EMAIL){a.textContent=C.OFFICE_EMAIL;a.href='mailto:'+C.OFFICE_EMAIL}});
   document.querySelectorAll('[data-hours]').forEach(function(e){e.textContent=C.OFFICE_HOURS});
 
   // Turnstile

@@ -19,7 +19,7 @@
 
 <main class="wrap">
  <h1>Maintenance request</h1>
- <p class="lead">Tell us what needs fixing. The office team receives every request. Office hours: <span data-hours>Monday–Friday, 9:00 AM–5:00 PM</span>.</p>
+ <p class="lead">Tell us what needs fixing. The office team receives every request. Office hours: <span data-hours>Monday–Friday, 9:00 AM–5:00 PM</span>. Email: <a data-email href="mailto:rent@stonecreekapartmentsslidell.com">rent@stonecreekapartmentsslidell.com</a>.</p>
 
  <div id="notready" class="box warn" hidden><strong>Online requests are not open yet.</strong> Please call the leasing office.</div>
 
@@ -101,7 +101,7 @@
 
 <footer>
  <div class="wrap">
-  <p>Stone Creek Apartments · 400 Joseph St, Slidell, LA 70458 · <a data-phone href="tel:+19857810149">(985) 781-0149</a></p>
+  <p>Stone Creek Apartments · 400 Joseph St, Slidell, LA 70458 · <a data-phone href="tel:+19857810149">(985) 781-0149</a> · <a data-email href="mailto:rent@stonecreekapartmentsslidell.com">rent@stonecreekapartmentsslidell.com</a></p>
   <p>Equal Housing Opportunity.</p>
  </div>
 </footer>
@@ -181,7 +181,7 @@
       }
       $('#formwrap').hidden=true;
       var d=$('#done');d.hidden=false;
-      d.innerHTML='<h2>Request received.</h2><p>Your reference number is <strong>'+S.esc(r.reference)+'</strong>. The office will follow up.</p>'+
+      d.innerHTML='<h2>Request received.</h2><p>Your reference number is <strong>'+S.esc(r.reference)+'</strong>. The office will follow up. Questions? Call <a data-phone href="tel:'+S.esc(C.OFFICE_PHONE_TEL)+'">'+S.esc(C.OFFICE_PHONE_DISPLAY)+'</a> or email <a href="mailto:'+S.esc(C.OFFICE_EMAIL)+'">'+S.esc(C.OFFICE_EMAIL)+'</a>.</p>'+
         (failed?'<p>'+failed+' photo(s) did not upload. Please tell the office, or send the request again with the photos.</p>':'')+
         '<p>For anything dangerous, call 911.</p>';
       window.scrollTo({top:0,behavior:'smooth'});

@@ -11,6 +11,7 @@ window.SC_CONFIG = {
 
   OFFICE_PHONE_DISPLAY: "(985) 781-0149",
   OFFICE_PHONE_TEL: "+19857810149",
+  OFFICE_EMAIL: "rent@stonecreekapartmentsslidell.com",
   OFFICE_HOURS: "Monday–Friday, 9:00 AM–5:00 PM",
 
   // PENDING: which screening service Brian picks. Full https link, or "" until chosen.

@@ -1,6 +1,6 @@
 // POST /functions/v1/submit-application  (verify_jwt = false: public form, protected by Turnstile + rate limit)
-// DRAFT: not deployed. Sends no email or text.
-import { admin, clientIp, corsHeaders, json, looksSensitive, num, rateLimitOk, sha256Hex, str, verifyTurnstile } from "../_shared/common.ts";
+// Sends a short staff alert email only when ALERTS_ENABLED=true (see _shared/common.ts). Never emails or texts the applicant.
+import { admin, background, clientIp, corsHeaders, json, looksSensitive, num, rateLimitOk, sendAlert, sha256Hex, str, verifyTurnstile } from "../_shared/common.ts";
 
 const CONSENT_VERSION = "2026-12-draft-1";
 const UNITS = ["Evangeline", "Feliciana", "Vermillion", "Acadianne", "No preference"];
@@ -82,5 +82,11 @@ Deno.serve(async (req) => {
     console.error("application insert failed", error.code, error.message);
     return json(req, { error: "We could not save your application. Please call the office." }, 500);
   }
+  background(sendAlert(`New application A-${data.application_no}`, [
+    ["Type", "Rental application"],
+    ["Reference", `A-${data.application_no}`],
+    ["Applicant", row.full_name ?? ""],
+    ["Unit type wanted", row.unit_type_pref ?? "not given"],
+  ]));
   return json(req, { ok: true, reference: `A-${data.application_no}` });
 });

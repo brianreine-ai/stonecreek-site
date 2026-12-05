@@ -19,7 +19,7 @@
 
 <main class="wrap">
  <h1>Apply for an apartment</h1>
- <p class="lead">Takes about 10 minutes. Questions? Call us at <a data-phone href="tel:+19857810149">(985) 781-0149</a>, <span data-hours>Monday–Friday, 9:00 AM–5:00 PM</span>.</p>
+ <p class="lead">Takes about 10 minutes. Questions? Call us at <a data-phone href="tel:+19857810149">(985) 781-0149</a>, <span data-hours>Monday–Friday, 9:00 AM–5:00 PM</span>, or email <a data-email href="mailto:rent@stonecreekapartmentsslidell.com">rent@stonecreekapartmentsslidell.com</a>.</p>
 
  <div id="notready" class="box warn" hidden><strong>Online applications are not open yet.</strong> Please call the leasing office to apply.</div>
 
@@ -171,7 +171,7 @@
 
 <footer>
  <div class="wrap">
-  <p>Stone Creek Apartments · 400 Joseph St, Slidell, LA 70458 · <a data-phone href="tel:+19857810149">(985) 781-0149</a></p>
+  <p>Stone Creek Apartments · 400 Joseph St, Slidell, LA 70458 · <a data-phone href="tel:+19857810149">(985) 781-0149</a> · <a data-email href="mailto:rent@stonecreekapartmentsslidell.com">rent@stonecreekapartmentsslidell.com</a></p>
   <p>Equal Housing Opportunity. We are pledged to the letter and spirit of U.S. policy for the achievement of equal housing opportunity throughout the Nation.</p>
  </div>
 </footer>
@@ -218,7 +218,7 @@
       var r=await S.post('submit-application',payload);
       $('#formwrap').hidden=true;
       var d=$('#done');d.hidden=false;
-      var next=C.SCREENING_URL?'<p><a class="btn btn-primary" href="'+S.esc(C.SCREENING_URL)+'" rel="noopener">Continue to screening</a></p>':'<p>We will contact you about the next step. You can also call <a data-phone href="tel:'+S.esc(C.OFFICE_PHONE_TEL)+'">'+S.esc(C.OFFICE_PHONE_DISPLAY)+'</a>.</p>';
+      var next=C.SCREENING_URL?'<p><a class="btn btn-primary" href="'+S.esc(C.SCREENING_URL)+'" rel="noopener">Continue to screening</a></p>':'<p>We will contact you about the next step. You can also call <a data-phone href="tel:'+S.esc(C.OFFICE_PHONE_TEL)+'">'+S.esc(C.OFFICE_PHONE_DISPLAY)+'</a> or email <a href="mailto:'+S.esc(C.OFFICE_EMAIL)+'">'+S.esc(C.OFFICE_EMAIL)+'</a>.</p>';
       d.innerHTML='<h2>Thank you. We received your application.</h2><p>Your reference number is <strong>'+S.esc(r.reference)+'</strong>.</p>'+next;
       window.scrollTo({top:0,behavior:'smooth'});
     }catch(e){
