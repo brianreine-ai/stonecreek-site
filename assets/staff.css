@@ -43,3 +43,5 @@
 }
 
 [hidden]{display:none!important}
+input[type=password]{font:inherit;padding:11px 12px;border:1px solid #b9b39f;border-radius:8px;background:#fff;width:100%;min-height:46px;color:var(--ink)}
+input[type=password]:focus{outline:3px solid #9cc0ea;outline-offset:1px}
