@@ -76,6 +76,6 @@ Deno.serve(async (req) => {
     ["Unit", row.unit ?? ""],
     ["Name", row.reporter_name ?? ""],
     ["Photos", String(paths.length)],
-  ]));
+  ], Deno.env.get("ALERT_TO_MAINTENANCE") ?? "maintenance@stonecreekapartmentsslidell.com"));
   return json(req, { ok: true, reference: `M-${data.ticket_no}`, uploads });
 });

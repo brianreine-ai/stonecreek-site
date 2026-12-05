@@ -6,7 +6,8 @@
 //     ALERTS_ENABLED   "true" to turn on the staff alert email
 //     ALERT_SMTP_USER  Gmail/Workspace mailbox that sends the alert (e.g. rent@stonecreekapartmentsslidell.com)
 //     ALERT_SMTP_PASS  16-character Google app password for that mailbox
-//     ALERT_TO         where alerts go (default rent@stonecreekapartmentsslidell.com)
+//     ALERT_TO         where application alerts go (default rent@stonecreekapartmentsslidell.com)
+//     ALERT_TO_MAINTENANCE  where maintenance alerts go (default maintenance@stonecreekapartmentsslidell.com, a Google Group)
 //   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY  (provided by Supabase automatically)
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -117,19 +118,20 @@ export function alertsEnabled(): boolean {
 export async function sendAlert(
   subject: string,
   fields: [string, string][],
+  to?: string,
 ): Promise<void> {
   if (!alertsEnabled()) return;
   try {
     const { SMTPClient } = await import("https://deno.land/x/denomailer@1.6.0/mod.ts");
     const user = Deno.env.get("ALERT_SMTP_USER")!;
-    const to = Deno.env.get("ALERT_TO") ?? "rent@stonecreekapartmentsslidell.com";
+    const recipient = to || Deno.env.get("ALERT_TO") || "rent@stonecreekapartmentsslidell.com";
     const when = new Date().toLocaleString("en-US", { timeZone: "America/Chicago", dateStyle: "medium", timeStyle: "short" }) + " Central";
     const body = fields.map(([k, v]) => `${k}: ${oneLine(v)}`).join("\n") +
       `\nReceived: ${when}\n\nSee the staff screen for details.\n`;
     const client = new SMTPClient({
       connection: { hostname: "smtp.gmail.com", port: 465, tls: true, auth: { username: user, password: Deno.env.get("ALERT_SMTP_PASS")! } },
     });
-    await client.send({ from: `Stone Creek Alerts <${user}>`, to, subject: oneLine(subject), content: body });
+    await client.send({ from: `Stone Creek Alerts <${user}>`, to: recipient, subject: oneLine(subject), content: body });
     await client.close();
   } catch (e) {
     console.error("alert email failed", e instanceof Error ? e.message : "unknown");
