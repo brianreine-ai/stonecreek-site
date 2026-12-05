@@ -15,7 +15,7 @@
 <header>
  <div class="wrap">
   <a href="../" aria-label="Stone Creek Apartments home"><img src="../assets/logo.jpg" alt="Stone Creek Apartments logo" width="409" height="152"></a>
-  <div class="who" id="who" hidden><span id="whoname"></span> <button type="button" class="btn btn-ghost" id="signout">Sign out</button></div>
+  <div class="who" id="who" hidden><span id="whoname"></span> <button type="button" class="btn btn-ghost" id="open-password">Change password</button> <button type="button" class="btn btn-ghost" id="signout">Sign out</button></div>
  </div>
 </header>
 
@@ -40,9 +40,22 @@
  <section id="recover" hidden>
   <h1>Choose a new password</h1>
   <form id="recoverform" class="card narrow">
-   <div class="field"><label for="newpw">New password (10 or more characters)</label><input type="password" id="newpw" autocomplete="new-password" minlength="10" required></div>
+   <div class="field"><label for="newpw">New password (12 or more characters)</label><input type="password" id="newpw" autocomplete="new-password" minlength="12" required></div>
    <div id="recovererr" class="err" role="alert" hidden></div>
    <button class="btn btn-primary" type="submit">Save password</button>
+  </form>
+ </section>
+
+ <!-- change password (signed-in staff only) -->
+ <section id="password" hidden>
+  <button type="button" class="small-btn" id="password-back">&larr; Back to office</button>
+  <h1>Change password</h1>
+  <form id="password-form" class="card narrow" autocomplete="off">
+   <div class="field"><label for="new-password">New password (12 or more characters)</label><input type="password" id="new-password" autocomplete="new-password" minlength="12" required></div>
+   <div class="field"><label for="confirm-password">Confirm new password</label><input type="password" id="confirm-password" autocomplete="new-password" minlength="12" required></div>
+   <div id="password-error" class="err" role="alert" hidden></div>
+   <div id="password-success" class="box ok" role="status" hidden>Password updated</div>
+   <button class="btn btn-primary" type="submit" id="password-submit">Update password</button>
   </form>
  </section>
 

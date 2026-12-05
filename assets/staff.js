@@ -54,8 +54,9 @@
   }
   function money(n) { return n == null || n === "" ? "" : "$" + Number(n).toLocaleString("en-US", { maximumFractionDigits: 2 }); }
   function show(id) {
-    ["loading", "signin", "recover", "nostaff", "app"].forEach(function (s) { $(s).hidden = (s !== id); });
-    $("who").hidden = !(id === "app" || id === "nostaff");
+    ["loading", "signin", "recover", "nostaff", "app", "password"].forEach(function (s) { $(s).hidden = (s !== id); });
+    $("who").hidden = !(id === "app" || id === "nostaff" || id === "password");
+    $("open-password").hidden = !(id === "app");
   }
   function err(id, msg) { var e = $(id); e.textContent = msg || ""; e.hidden = !msg; }
 
@@ -89,6 +90,36 @@
   $("signout").addEventListener("click", function () { sb.auth.signOut().then(function () { location.reload(); }); });
   sb.auth.onAuthStateChange(function (event) { if (event === "PASSWORD_RECOVERY") show("recover"); });
 
+  // ---------- change password (needs an active staff session; no email, no current password) ----------
+  function openPassword() {
+    $("password-form").reset(); err("password-error", ""); $("password-success").hidden = true;
+    show("password");
+    if (location.hash !== "#password") history.replaceState(null, "", "#password");
+    $("new-password").focus();
+  }
+  function closePassword() {
+    history.replaceState(null, "", location.pathname);
+    show("app");
+  }
+  $("open-password").addEventListener("click", openPassword);
+  $("password-back").addEventListener("click", closePassword);
+  $("password-form").addEventListener("submit", function (ev) {
+    ev.preventDefault(); err("password-error", ""); $("password-success").hidden = true;
+    var a = $("new-password").value, b = $("confirm-password").value;
+    if (a.length < 12) { err("password-error", "Use at least 12 characters."); return; }
+    if (a !== b) { err("password-error", "The two passwords do not match."); return; }
+    $("password-submit").disabled = true;
+    sb.auth.getSession().then(function (r) {
+      if (!r.data || !r.data.session) { $("password-submit").disabled = false; err("password-error", "Your session ended. Sign in again."); return; }
+      return sb.auth.updateUser({ password: a }).then(function (u) {
+        $("password-submit").disabled = false;
+        if (u.error) { err("password-error", "Could not update the password. Try a different one."); return; }
+        $("password-form").reset();
+        $("password-success").hidden = false;
+      });
+    });
+  });
+
   // sign out after 60 minutes with no clicks or typing
   var idle;
   function bump() { clearTimeout(idle); idle = setTimeout(function () { sb.auth.signOut().then(function () { location.reload(); }); }, 60 * 60 * 1000); }
@@ -109,6 +140,7 @@
           $("whoname").textContent = state.name;
           bump();
           setupTabs();
+          if (location.hash === "#password") openPassword();
         });
       });
     });
