@@ -20,3 +20,6 @@ table.rr tbody tr{cursor:pointer}
 .subtabs{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}
 .note-warn{font-size:.85rem;color:#7a5a00}
 .toolbar input[type=search]{font:inherit;padding:10px 12px;border:1px solid #b9b39f;border-radius:8px;min-height:46px;min-width:220px;background:#fff;color:var(--ink)}
+.badge.requested{background:#fff7e6;border-color:#e6c36a;color:#7a5a00}
+.badge.confirmed,.badge.completed{background:#e9f6ec;border-color:#9bd0a8;color:var(--green)}
+.badge.no_show{background:#fdeceb;border-color:#e3a39e;color:var(--red)}
