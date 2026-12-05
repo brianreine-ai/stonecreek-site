@@ -102,6 +102,9 @@
     show("app");
   }
   $("open-password").addEventListener("click", openPassword);
+  window.addEventListener("hashchange", function () {
+    if (location.hash === "#password" && state.role && $("password-screen").hidden) openPassword();
+  });
   $("password-back").addEventListener("click", closePassword);
   $("password-form").addEventListener("submit", function (ev) {
     ev.preventDefault(); err("password-error", ""); $("password-success").hidden = true;
