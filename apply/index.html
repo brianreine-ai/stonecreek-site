@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Apply Online | Stone Creek Apartments, Slidell, LA</title>
+<meta name="description" content="Apply for an apartment at Stone Creek Apartments, 400 Joseph St, Slidell, LA 70458. Questions? Call (985) 781-0149.">
+<meta name="theme-color" content="#1d4f91">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231d4f91'/%3E%3Cpath d='M16 6 5 16h3v10h16V16h3z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../assets/forms.css">
+</head>
+<body>
+<header>
+ <div class="wrap">
+  <a href="../" aria-label="Stone Creek Apartments home"><img src="../assets/logo.jpg" alt="Stone Creek Apartments logo" width="409" height="152"></a>
+  <a class="btn btn-primary" data-phone href="tel:+19857810149">Call (985) 781-0149</a>
+ </div>
+</header>
+
+<main class="wrap">
+ <h1>Apply for an apartment</h1>
+ <p class="lead">Takes about 10 minutes. Questions? Call us at <a data-phone href="tel:+19857810149">(985) 781-0149</a>, <span data-hours>Monday–Friday, 9:00 AM–5:00 PM</span>.</p>
+
+ <div id="notready" class="box warn" hidden><strong>Online applications are not open yet.</strong> Please call the leasing office to apply.</div>
+
+ <div class="box danger">
+  <strong>Never enter your Social Security number, driver's license number, or any bank or card number on this form.</strong>
+  We do not ask for them here. If you apply, you will verify your identity and pay for the credit and background screening on the screening company's own secure page.
+ </div>
+
+ <div id="done" class="box ok" hidden></div>
+
+ <div id="formwrap">
+  <div class="hp" aria-hidden="true"><label>Leave this empty <input type="text" id="website" tabindex="-1" autocomplete="off"></label></div>
+
+  <fieldset>
+   <legend>About the apartment</legend>
+   <div class="row two">
+    <div class="field"><label for="unit_type_pref">Floor plan</label>
+     <select id="unit_type_pref">
+      <option value="">Select one</option>
+      <option>Evangeline (1 bed, 1 bath, 580 sq ft)</option>
+      <option>Feliciana (1 bed, 1 bath, 650 sq ft)</option>
+      <option>Vermillion (1 bed, 1 bath, 770 sq ft)</option>
+      <option>Acadianne (2 bed, 1.5 bath, 930 sq ft)</option>
+      <option>No preference</option>
+     </select>
+    </div>
+    <div class="field"><label for="move_in_date">Desired move-in date</label><input type="date" id="move_in_date"></div>
+   </div>
+  </fieldset>
+
+  <fieldset>
+   <legend>About you</legend>
+   <div class="field"><label for="full_name">Full legal name *</label><input type="text" id="full_name" autocomplete="name" maxlength="120" required></div>
+   <div class="row two">
+    <div class="field"><label for="email">Email *</label><input type="email" id="email" autocomplete="email" maxlength="200" required></div>
+    <div class="field"><label for="phone">Phone *</label><input type="tel" id="phone" autocomplete="tel" maxlength="30" required></div>
+   </div>
+  </fieldset>
+
+  <fieldset>
+   <legend>Where you live now</legend>
+   <div class="field"><label for="current_address">Address *</label><input type="text" id="current_address" autocomplete="street-address" maxlength="300" required></div>
+   <div class="row three">
+    <div class="field"><label for="current_rent">Monthly rent</label><input type="number" id="current_rent" min="0" step="1" inputmode="numeric"></div>
+    <div class="field"><label for="move_in_current">Living there since</label><input type="text" id="move_in_current" maxlength="40" placeholder="e.g. March 2024"></div>
+    <div class="field"><label for="current_landlord">Landlord or manager</label><input type="text" id="current_landlord" maxlength="120"></div>
+   </div>
+   <div class="row two">
+    <div class="field"><label for="landlord_phone">Landlord phone</label><input type="tel" id="landlord_phone" maxlength="30"></div>
+    <div class="field"><label for="reason_leaving">Reason for moving</label><input type="text" id="reason_leaving" maxlength="500"></div>
+   </div>
+  </fieldset>
+
+  <fieldset>
+   <legend>Work and income</legend>
+   <div class="row two">
+    <div class="field"><label for="employer">Employer</label><input type="text" id="employer" maxlength="120"></div>
+    <div class="field"><label for="job_title">Job title</label><input type="text" id="job_title" maxlength="120"></div>
+   </div>
+   <div class="row three">
+    <div class="field"><label for="employer_phone">Employer phone</label><input type="tel" id="employer_phone" maxlength="30"></div>
+    <div class="field"><label for="employed_since">Working there since</label><input type="text" id="employed_since" maxlength="40" placeholder="e.g. June 2022"></div>
+    <div class="field"><label for="monthly_income">Monthly income before taxes ($)</label><input type="number" id="monthly_income" min="0" step="1" inputmode="numeric"></div>
+   </div>
+   <div class="row two">
+    <div class="field"><label for="other_income">Other monthly income ($)</label><input type="number" id="other_income" min="0" step="1" inputmode="numeric"></div>
+    <div class="field"><label for="other_income_src">Source of other income</label><input type="text" id="other_income_src" maxlength="200"></div>
+   </div>
+   <p class="hint">Amounts only. Please do not type pay stub, bank account or card numbers.</p>
+  </fieldset>
+
+  <fieldset>
+   <legend>Others who will live with you</legend>
+   <p class="hint">Every adult who will live in the apartment must apply separately. List all other occupants, including children.</p>
+   <div id="occ_list"></div>
+   <button type="button" class="small-btn" id="occ_add">+ Add a person</button>
+  </fieldset>
+
+  <fieldset>
+   <legend>Pets</legend>
+   <p class="hint">Dogs: one-time pet fee $300 per apartment. Cats: $500 per cat. Pet interview and spay/neuter required.</p>
+   <div id="pet_list"></div>
+   <button type="button" class="small-btn" id="pet_add">+ Add a pet</button>
+  </fieldset>
+
+  <fieldset>
+   <legend>Vehicles</legend>
+   <div id="veh_list"></div>
+   <button type="button" class="small-btn" id="veh_add">+ Add a vehicle</button>
+  </fieldset>
+
+  <fieldset>
+   <legend>Personal references</legend>
+   <p class="hint">Not family, not anyone living with you.</p>
+   <div id="ref_list"></div>
+   <button type="button" class="small-btn" id="ref_add">+ Add a reference</button>
+  </fieldset>
+
+  <fieldset>
+   <legend>Anything else we should know?</legend>
+   <div class="field"><label for="comments" class="lab">Comments</label><textarea id="comments" maxlength="1500"></textarea></div>
+  </fieldset>
+
+  <div id="feebox" class="box" hidden></div>
+  <div id="screenbox" class="box" hidden></div>
+
+  <fieldset>
+   <legend>Agreement</legend>
+   <!-- DRAFT WORDING: have the Cypress attorney review before this page goes live. -->
+   <label class="check"><input type="checkbox" id="consent">
+    <span>I certify that the information I gave is true and complete. I understand that Stone Creek Apartments may verify it, including with my current and past landlords and my employer. I understand that a credit, criminal and eviction screening through a separate screening company is a later step, with its own consent from me. Submitting this form does not guarantee approval or hold an apartment.</span></label>
+  </fieldset>
+
+  <div id="turnstile" style="margin:0 0 12px"></div>
+  <div id="error" class="err" role="alert" hidden></div>
+  <div class="actions">
+   <button type="button" class="btn btn-primary" id="submit">Submit application</button>
+   <a class="btn btn-ghost" href="../">Back to home page</a>
+  </div>
+ </div>
+
+ <template id="occ_tpl"><div class="repeat"><div class="row three">
+  <div class="field"><label>Name</label><input type="text" data-k="name" maxlength="120"></div>
+  <div class="field"><label>Relationship</label><input type="text" data-k="relationship" maxlength="60"></div>
+  <div class="field"><label>Age</label><input type="text" data-k="age" maxlength="10" inputmode="numeric"></div>
+ </div><button type="button" class="small-btn" data-remove>Remove</button></div></template>
+
+ <template id="pet_tpl"><div class="repeat"><div class="row two">
+  <div class="field"><label>Type (dog, cat, other)</label><input type="text" data-k="kind" maxlength="40"></div>
+  <div class="field"><label>Breed</label><input type="text" data-k="breed" maxlength="80"></div>
+  <div class="field"><label>Weight (lbs)</label><input type="text" data-k="weight_lbs" maxlength="10" inputmode="numeric"></div>
+  <div class="field"><label>Name</label><input type="text" data-k="name" maxlength="60"></div>
+ </div><button type="button" class="small-btn" data-remove>Remove</button></div></template>
+
+ <template id="veh_tpl"><div class="repeat"><div class="row three">
+  <div class="field"><label>Year</label><input type="text" data-k="year" maxlength="6" inputmode="numeric"></div>
+  <div class="field"><label>Make</label><input type="text" data-k="make" maxlength="40"></div>
+  <div class="field"><label>Model</label><input type="text" data-k="model" maxlength="40"></div>
+  <div class="field"><label>Color</label><input type="text" data-k="color" maxlength="30"></div>
+  <div class="field"><label>License plate</label><input type="text" data-k="plate" maxlength="20"></div>
+ </div><button type="button" class="small-btn" data-remove>Remove</button></div></template>
+
+ <template id="ref_tpl"><div class="repeat"><div class="row three">
+  <div class="field"><label>Name</label><input type="text" data-k="name" maxlength="120"></div>
+  <div class="field"><label>Phone</label><input type="tel" data-k="phone" maxlength="30"></div>
+  <div class="field"><label>How you know them</label><input type="text" data-k="relationship" maxlength="60"></div>
+ </div><button type="button" class="small-btn" data-remove>Remove</button></div></template>
+</main>
+
+<footer>
+ <div class="wrap">
+  <p>Stone Creek Apartments · 400 Joseph St, Slidell, LA 70458 · <a data-phone href="tel:+19857810149">(985) 781-0149</a></p>
+  <p>Equal Housing Opportunity. We are pledged to the letter and spirit of U.S. policy for the achievement of equal housing opportunity throughout the Nation.</p>
+ </div>
+</footer>
+
+<script src="../assets/config.js"></script>
+<script src="../assets/forms.js"></script>
+<script>
+(function(){
+  var S=window.SC,C=S.C,$=S.$;
+
+  // Pending items from Brian: shown only when set in assets/config.js
+  if(C.APPLICATION_FEE_TEXT){var f=$('#feebox');f.hidden=false;f.innerHTML='<strong>Application fee:</strong> '+S.esc(C.APPLICATION_FEE_TEXT)+'.'}
+  if(C.SCREENING_URL){var s=$('#screenbox');s.hidden=false;s.innerHTML='<strong>Next step after you submit:</strong> you will be sent to '+S.esc(C.SCREENING_NAME||'our screening company')+' to verify your identity and pay for your credit and background report. That is where Social Security numbers are handled, never on this page.'}
+
+  var occ=S.repeater('occ_list','occ_tpl',8,'occ_add'),
+      pet=S.repeater('pet_list','pet_tpl',4,'pet_add'),
+      veh=S.repeater('veh_list','veh_tpl',4,'veh_add'),
+      ref=S.repeater('ref_list','ref_tpl',3,'ref_add');
+  ref.addOne();ref.addOne();
+  S.loadTurnstile();
+
+  function v(id){return $('#'+id).value.trim()}
+  var btn=$('#submit'),err=$('#error');
+  function fail(m){err.textContent=m;err.hidden=false;err.scrollIntoView({block:'center'})}
+
+  btn.addEventListener('click',async function(){
+    err.hidden=true;
+    if(!v('full_name')||!v('email')||!v('phone')||!v('current_address')) return fail('Please fill in your name, email, phone and current address.');
+    if(!$('#consent').checked) return fail('Please check the agreement box.');
+    var unit=v('unit_type_pref').split(' (')[0];
+    var payload={
+      website:$('#website').value,
+      unit_type_pref:unit,move_in_date:v('move_in_date'),
+      full_name:v('full_name'),email:v('email'),phone:v('phone'),
+      current_address:v('current_address'),current_rent:v('current_rent'),move_in_current:v('move_in_current'),
+      current_landlord:v('current_landlord'),landlord_phone:v('landlord_phone'),reason_leaving:v('reason_leaving'),
+      employer:v('employer'),job_title:v('job_title'),employer_phone:v('employer_phone'),employed_since:v('employed_since'),
+      monthly_income:v('monthly_income'),other_income:v('other_income'),other_income_src:v('other_income_src'),
+      occupants:occ.read(),pets:pet.read(),vehicles:veh.read(),refs:ref.read(),
+      comments:v('comments'),consent:true
+    };
+    S.setBusy(btn,true,'Submit application');
+    try{
+      var r=await S.post('submit-application',payload);
+      $('#formwrap').hidden=true;
+      var d=$('#done');d.hidden=false;
+      var next=C.SCREENING_URL?'<p><a class="btn btn-primary" href="'+S.esc(C.SCREENING_URL)+'" rel="noopener">Continue to screening</a></p>':'<p>We will contact you about the next step. You can also call <a data-phone href="tel:'+S.esc(C.OFFICE_PHONE_TEL)+'">'+S.esc(C.OFFICE_PHONE_DISPLAY)+'</a>.</p>';
+      d.innerHTML='<h2>Thank you. We received your application.</h2><p>Your reference number is <strong>'+S.esc(r.reference)+'</strong>.</p>'+next;
+      window.scrollTo({top:0,behavior:'smooth'});
+    }catch(e){
+      fail(e.message);
+      S.setBusy(btn,false,'Submit application');
+    }
+  });
+})();
+</script>
+</body>
+</html>
