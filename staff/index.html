@@ -10,6 +10,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231d4f91'/%3E%3Cpath d='M16 6 5 16h3v10h16V16h3z' fill='%23fff'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="../assets/forms.css">
 <link rel="stylesheet" href="../assets/staff.css">
+<link rel="stylesheet" href="../assets/pms.css">
 </head>
 <body>
 <header>
@@ -72,11 +73,14 @@
    <div class="tabs" role="tablist">
     <button type="button" role="tab" id="tab-app" class="tab" data-kind="application">Applications <span class="count" id="count-app"></span></button>
     <button type="button" role="tab" id="tab-mnt" class="tab" data-kind="maintenance">Repair requests <span class="count" id="count-mnt"></span></button>
+    <a class="tab" id="tab-wo" href="work-orders/" hidden>Work orders</a>
     <a class="tab" id="tab-rr" href="rent-roll/" hidden>Rent roll</a>
+    <a class="tab" id="tab-acct" href="accounting/" hidden>Accounting</a>
    </div>
    <div class="toolbar">
     <label for="filter" class="lab">Show</label>
     <select id="filter"></select>
+    <label for="q" class="lab">Search</label><input type="search" id="q" placeholder="Name, phone, unit..." autocomplete="off">
     <button type="button" class="btn btn-ghost" id="refresh">Refresh</button>
    </div>
    <div id="listmsg" class="hint" aria-live="polite"></div>

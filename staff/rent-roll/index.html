@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="../../assets/forms.css">
 <link rel="stylesheet" href="../../assets/staff.css">
 <link rel="stylesheet" href="../../assets/rentroll.css">
+<link rel="stylesheet" href="../../assets/pms.css">
 </head>
 <body>
 <header>
@@ -35,6 +36,13 @@
 
  <section id="app" hidden>
   <h1>Rent roll</h1>
+  <div class="subtabs" role="tablist">
+   <button type="button" role="tab" class="tab" id="view-units" aria-selected="true">Units</button>
+   <button type="button" role="tab" class="tab" id="view-issues" aria-selected="false">Issues to verify <span class="count" id="count-issues"></span></button>
+   <a class="tab" href="../work-orders/">Work orders</a>
+   <a class="tab" href="../accounting/">Accounting</a>
+  </div>
+  <div id="unitsview">
   <div class="kpis" id="kpis"></div>
   <div class="toolbar">
    <label for="q" class="lab">Search</label>
@@ -49,6 +57,8 @@
     <option value="ended">Lease end date passed</option>
     <option value="soon">Lease ends in next 60 days</option>
    </select>
+   <label for="fprop" class="lab">Property</label>
+   <select id="fprop"><option value="">All properties</option></select>
    <label for="fbuilding" class="lab">Building</label>
    <select id="fbuilding"><option value="">All</option></select>
    <button type="button" class="btn btn-ghost" id="refresh">Refresh</button>
@@ -62,13 +72,30 @@
    </table>
   </div>
   <p class="hint" id="source"></p>
+  <p class="hint">Tap a row to open the unit: lease, residents, PropertyBoss lines, documents, repairs and ledger.</p>
+  </div>
+  <div id="issuesview" hidden>
+   <p class="lead">Things in the PropertyBoss data that look wrong or need a check. Mark each one Verified (it is right), Fixed, or Dismissed, with a short note.</p>
+   <div class="toolbar">
+    <label for="ikind" class="lab">Kind</label>
+    <select id="ikind"><option value="">All kinds</option></select>
+    <label for="istatus" class="lab">Show</label>
+    <select id="istatus"><option value="open">Open</option><option value="">All</option><option value="verified">Verified</option><option value="fixed">Fixed</option><option value="dismissed">Dismissed</option></select>
+    <button type="button" class="btn btn-ghost" id="irecheck">Re-check now</button>
+   </div>
+   <div id="imsg" class="hint" aria-live="polite"></div>
+   <ul id="ilist" class="list"></ul>
+  </div>
  </section>
+ <div id="unitpanel" class="panel" hidden><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="up-title"><button type="button" class="small-btn" id="up-close">&times; Close</button><div id="up-body"></div></div></div>
 </main>
 
 <footer><div class="wrap wide">Staff area. Resident information is private. Never type Social Security, bank or card numbers anywhere.</div></footer>
 
 <script src="../../assets/config.js"></script>
 <script src="../../assets/vendor/supabase-js-2.120.0.umd.js"></script>
+<script src="../../assets/sc-common.js"></script>
+<script src="../../assets/unitdetail.js"></script>
 <script src="../../assets/rentroll.js"></script>
 </body>
 </html>

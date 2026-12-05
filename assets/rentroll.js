@@ -4,7 +4,7 @@
   "use strict";
   var C = window.SC_CONFIG || {};
   var $ = function (id) { return document.getElementById(id); };
-  var sb = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_PUBLISHABLE_KEY, {
+  var sb = window.SC ? window.SC.sb : window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_PUBLISHABLE_KEY, {
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }
   });
   var ALLOWED = ["admin", "manager", "finance"];
@@ -76,9 +76,10 @@
     });
   }
   function filtered() {
-    var q = $("q").value.trim().toLowerCase(), f = $("fstatus").value, b = $("fbuilding").value;
+    var q = $("q").value.trim().toLowerCase(), f = $("fstatus").value, b = $("fbuilding").value, pp = $("fprop") ? $("fprop").value : "";
     var today = todayISO(), soon = plusDays(today, 60);
     return state.rows.filter(function (r) {
+      if (pp && r.property_id !== pp) return false;
       if (b && r.building !== b) return false;
       if (f === "occupied" && r.status !== "occupied") return false;
       if (f === "vacant" && r.status !== "vacant") return false;
@@ -98,7 +99,8 @@
   function kpi(k, v) { var d = el("div", "kpi"); d.appendChild(el("div", "k", k)); d.appendChild(el("div", "v", v)); return d; }
   function sum(rows, k) { return rows.reduce(function (a, r) { return a + (r[k] == null ? 0 : Number(r[k])); }, 0); }
   function renderKpis() {
-    var rows = state.rows, occ = rows.filter(function (r) { return r.status === "occupied"; });
+    var pp = $("fprop") ? $("fprop").value : "";
+    var rows = state.rows.filter(function (r) { return !pp || r.property_id === pp; }), occ = rows.filter(function (r) { return r.status === "occupied"; });
     var vac = rows.filter(function (r) { return r.status === "vacant"; });
     var k = $("kpis"); k.textContent = "";
     k.appendChild(kpi("Units", String(rows.length)));
@@ -150,6 +152,9 @@
       var bal = Number(r.balance);
       cell(tr, r.balance == null ? "" : money(r.balance), "num" + (bal > 0 ? " pos" : bal < 0 ? " neg" : ""));
       cell(tr, r.notes || "", "wrapnote");
+      tr.tabIndex = 0; tr.title = "Open unit details";
+      tr.addEventListener("click", function () { if (window.SCUnit) window.SCUnit.open(r); });
+      tr.addEventListener("keydown", function (e) { if (e.key === "Enter" && window.SCUnit) window.SCUnit.open(r); });
       tb.appendChild(tr);
     });
     var occ = rows.filter(function (r) { return r.status === "occupied"; });
@@ -171,6 +176,13 @@
     sb.from("rent_roll").select("*").limit(1000).then(function (r) {
       if (r.error) { $("rrmsg").textContent = "Could not load the rent roll. Try Refresh, or sign in again."; return; }
       state.rows = r.data || [];
+      var ps = $("fprop");
+      if (ps && ps.options.length <= 1) {
+        var seen = {}; state.rows.forEach(function (x) { if (!seen[x.property_id]) { seen[x.property_id] = x.property_name; } });
+        ps.textContent = ""; var a0 = el("option", null, "All properties"); a0.value = ""; ps.appendChild(a0);
+        Object.keys(seen).forEach(function (id) { var o = el("option", null, seen[id]); o.value = id; ps.appendChild(o); });
+        var sc = Object.keys(seen).filter(function (id) { return /Stone Creek/i.test(seen[id]); })[0]; if (sc) ps.value = sc;
+      }
       var bs = {}; state.rows.forEach(function (x) { bs[x.building] = 1; });
       var sel = $("fbuilding"), cur = sel.value; sel.textContent = "";
       var all = el("option", null, "All"); all.value = ""; sel.appendChild(all);
@@ -196,6 +208,8 @@
           $("q").addEventListener("input", renderBody);
           $("fstatus").addEventListener("change", renderBody);
           $("fbuilding").addEventListener("change", renderBody);
+          if ($("fprop")) $("fprop").addEventListener("change", function () { renderKpis(); renderBody(); });
+          if (window.SCUnit) window.SCUnit.init(role);
           $("refresh").addEventListener("click", load);
           load();
         });

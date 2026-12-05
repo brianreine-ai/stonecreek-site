@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Accounting | Stone Creek Apartments staff</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#1d4f91">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://dqgvhwyqsyzgwojsnhhd.supabase.co; connect-src 'self' https://dqgvhwyqsyzgwojsnhhd.supabase.co; base-uri 'self'; form-action 'self'">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231d4f91'/%3E%3Cpath d='M16 6 5 16h3v10h16V16h3z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../../assets/forms.css">
+<link rel="stylesheet" href="../../assets/staff.css">
+<link rel="stylesheet" href="../../assets/rentroll.css">
+<link rel="stylesheet" href="../../assets/pms.css">
+</head>
+<body>
+<header>
+ <div class="wrap">
+  <a href="../../" aria-label="Stone Creek Apartments home"><img src="../../assets/logo.jpg" alt="Stone Creek Apartments logo" width="409" height="152"></a>
+  <div class="who" id="who" hidden><span id="whoname"></span> <a class="btn btn-ghost" href="../">Office</a></div>
+ </div>
+</header>
+
+<main class="wrap wide rr-wide">
+ <div id="loading" class="lead">Loading...</div>
+ <section id="needsignin" hidden><h1>Accounting</h1><div class="box warn">Please sign in on the <a href="../">staff page</a> first, then come back here.</div></section>
+ <section id="nostaff" hidden><h1>Accounting</h1><div class="box warn">This login does not have access to this page.</div></section>
+ <section id="app" hidden>
+  <h1>Accounting</h1>
+  <div class="box warn">QuickBooks book figures, not bank balances. This is a read-only snapshot copied from QuickBooks (Cypress Developers company). Nothing on this site writes to QuickBooks.</div>
+  <div class="toolbar"><label for="fprop" class="lab">Property</label><select id="fprop"></select></div>
+  <div id="kpis" class="kpis"></div>
+  <div class="card"><h2>Rental income by month</h2>
+   <p class="hint" id="cmpnote"></p>
+   <div class="tablewrap"><table class="rr" id="monthly"><thead><tr><th>Month</th><th class="num">QuickBooks Rental Income (book)</th><th class="num">Deposits in QB</th><th class="num">PropertyBoss deposits</th><th class="num">Rent roll scheduled</th><th class="num">QB minus scheduled</th></tr></thead><tbody id="mbody"></tbody><tfoot id="mfoot"></tfoot></table></div>
+   <p class="hint" id="other"></p>
+  </div>
+  <div class="grid2">
+   <div class="card"><h2>QuickBooks account balances (book)</h2><div id="bal"></div></div>
+   <div class="card"><h2>Charge types and QuickBooks accounts</h2><div id="ctypes"></div><div id="latefee"></div></div>
+  </div>
+  <div class="card"><h2>Where these numbers came from</h2><div id="sources"></div></div>
+ </section>
+</main>
+<footer><div class="wrap wide">Staff area. Resident information is private. Never type Social Security, bank or card numbers anywhere.</div></footer>
+
+<script src="../../assets/config.js"></script>
+<script src="../../assets/vendor/supabase-js-2.120.0.umd.js"></script>
+<script src="../../assets/sc-common.js"></script>
+<script src="../../assets/accounting.js"></script>
+</body>
+</html>

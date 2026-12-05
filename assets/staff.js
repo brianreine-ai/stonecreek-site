@@ -11,8 +11,8 @@
 
   var STATUS = {
     application: {
-      choices: [["new", "New"], ["in_review", "In review"], ["approved", "Approved"], ["denied", "Denied"]],
-      extra: { screening: "Screening", withdrawn: "Withdrawn", leased: "Leased" },
+      choices: [["new", "New"], ["in_review", "In review"], ["screening", "Screening"], ["approved", "Approved"], ["denied", "Denied"], ["withdrawn", "Withdrawn"], ["leased", "Leased"]],
+      extra: {},
       table: "applications", roles: ["admin", "manager"]
     },
     maintenance: {
@@ -156,12 +156,16 @@
     $("tab-app").hidden = !can("application");
     $("tab-mnt").hidden = !can("maintenance");
     $("tab-rr").hidden = ["admin", "manager", "finance"].indexOf(state.role) < 0;
+    $("tab-wo").hidden = ["admin", "manager", "maintenance", "finance"].indexOf(state.role) < 0;
+    $("tab-acct").hidden = ["admin", "manager", "finance"].indexOf(state.role) < 0;
+    $("q").oninput = function () { renderList(); };
     $("tab-app").onclick = function () { openTab("application"); };
     $("tab-mnt").onclick = function () { openTab("maintenance"); };
     $("refresh").onclick = function () { loadList(); };
     $("filter").onchange = renderList;
     $("back").onclick = closeDetail;
     refreshCounts();
+    if (!can("application") && !can("maintenance")) { location.href = state.role === "finance" ? "rent-roll/" : "work-orders/"; return; }
     openTab(can("application") ? "application" : "maintenance");
   }
 
@@ -204,8 +208,12 @@
   }
 
   function renderList() {
-    var kind = state.kind, f = $("filter").value;
+    var kind = state.kind, f = $("filter").value, q = $("q").value.trim().toLowerCase();
     var rows = state.rows.filter(function (x) {
+      if (q) {
+        var hay = (kind === "application" ? [x.application_no, x.full_name, x.phone, x.email, x.unit_type_pref] : [x.ticket_no, x.unit, x.reporter_name, x.phone, x.description, CATEGORY[x.category]]).join(" ").toLowerCase();
+        if (q.split(/\s+/).some(function (t) { return hay.indexOf(t) < 0; })) return false;
+      }
       if (f === "all") return true;
       if (f === "open") return kind === "application" ? (x.status === "new" || x.status === "in_review") : (x.status !== "done" && x.status !== "cancelled");
       return x.status === f;
@@ -318,9 +326,8 @@
       fact(dl, "Vehicles", listText(row.vehicles, ["year", "make", "model", "color", "plate"]));
       fact(dl, "References", listText(row.refs, ["name", "phone", "relationship"]));
       fact(dl, "Comments", row.comments);
-      fact(dl, "Screening", (row.screening_status || "").replace("_", " "));
-      fact(dl, "Application fee", (row.fee_status || "").replace("_", " "));
       if (row.decided_at) fact(dl, "Decided", when(row.decided_at));
+      if (row.screening_sent_at) fact(dl, "Screening sent", when(row.screening_sent_at));
     } else {
       card.appendChild(el("h2", null, "Unit " + row.unit + "  ·  " + (CATEGORY[row.category] || row.category)));
       var u = el("span"); u.appendChild(badge(row.urgency, URGENCY[row.urgency] || row.urgency)); factNode(dl, "Urgency", u);
@@ -333,6 +340,8 @@
     }
     card.appendChild(dl);
     wrap.appendChild(card);
+    if (kind === "application") wrap.appendChild(reviewCard(row));
+    if (kind === "maintenance") wrap.appendChild(workOrderCard(row));
 
     // photos
     if (kind === "maintenance" && row.photo_paths && row.photo_paths.length) {
@@ -390,6 +399,52 @@
 
     d.appendChild(wrap);
     window.scrollTo(0, 0);
+  }
+
+  // ---------- application review ----------
+  var SCREEN = [["not_sent", "Not sent yet"], ["invited", "Sent to applicant (outside screening site)"], ["completed", "Screening done"], ["not_needed", "Not needed"]];
+  var FEE = [["unpaid", "Not paid"], ["paid_office", "Paid at office"], ["waived", "Waived"]];
+  function selectOf(id, opts, val) { var s = el("select"); s.id = id; opts.forEach(function (o) { var x = el("option", null, o[1]); x.value = o[0]; s.appendChild(x); }); s.value = val == null ? "" : val; return s; }
+  function fieldOf(lbl, inp, hint) { var f = el("div", "field"); var l = el("label", null, lbl); l.htmlFor = inp.id; f.appendChild(l); f.appendChild(inp); if (hint) f.appendChild(el("span", "hint", hint)); return f; }
+  function reviewCard(row) {
+    var c = el("div", "card"); c.appendChild(el("h2", null, "Review"));
+    c.appendChild(el("p", "hint", "Background and credit checks are done on the outside screening site. Never type SSN, date of birth, bank or card numbers here."));
+    var scr = selectOf("rv-screen", SCREEN, row.screening_status), fee = selectOf("rv-fee", FEE, row.fee_status);
+    var pref = selectOf("rv-pref", [["Evangeline", "Evangeline"], ["Feliciana", "Feliciana"], ["Vermillion", "Vermillion"], ["Acadianne", "Acadianne"], ["No preference", "No preference"]], row.unit_type_pref);
+    var mi = el("input"); mi.type = "date"; mi.id = "rv-movein"; mi.value = row.move_in_date || "";
+    var unit = el("select"); unit.id = "rv-unit"; var o0 = el("option", null, "None yet"); o0.value = ""; unit.appendChild(o0);
+    var note = el("textarea"); note.id = "rv-note"; note.maxLength = 2000; note.value = row.decision_note || "";
+    sb.from("rent_roll").select("unit_id,building,unit_number,floor_plan,status,market_rent").order("building").order("unit_number").then(function (r) {
+      (r.data || []).filter(function (u) { return u.status !== "occupied" || u.unit_id === row.offered_unit_id; }).forEach(function (u) {
+        var m = /^(\d{3}) /.exec(u.building || ""); var o = el("option", null, (m ? m[1] + "-" : "") + u.unit_number + "  " + (u.floor_plan || "") + "  " + (u.status || "") + (u.market_rent ? "  $" + u.market_rent : ""));
+        o.value = u.unit_id; unit.appendChild(o);
+      });
+      unit.value = row.offered_unit_id || "";
+    });
+    [fieldOf("Screening", scr), fieldOf("Application fee", fee), fieldOf("Floor plan wanted", pref), fieldOf("Move-in date", mi), fieldOf("Unit offered", unit, "Vacant and notice units"), fieldOf("Decision note (staff only)", note)].forEach(function (f) { c.appendChild(f); });
+    var save = el("button", "btn btn-primary", "Save review"); save.type = "button"; save.id = "rv-save";
+    var msg = el("div", "msg"); msg.setAttribute("aria-live", "polite");
+    save.addEventListener("click", function () {
+      save.disabled = true; msg.className = "msg"; msg.textContent = "Saving...";
+      sb.from("applications").update({ screening_status: scr.value, fee_status: fee.value, unit_type_pref: pref.value, move_in_date: mi.value || null, offered_unit_id: unit.value || null, decision_note: note.value.trim() || null }).eq("id", row.id).select("id").then(function (r) {
+        save.disabled = false;
+        if (r.error || !r.data || !r.data.length) { msg.className = "msg err"; msg.textContent = r.error && r.error.code === "22023" ? "That looks like an SSN or card number. Remove it." : "Not saved. You may not have permission."; return; }
+        msg.className = "msg ok"; msg.textContent = "Saved."; loadList();
+      });
+    });
+    c.appendChild(save); c.appendChild(msg);
+    return c;
+  }
+  // ---------- work orders on a repair request ----------
+  function workOrderCard(row) {
+    var c = el("div", "card"); c.appendChild(el("h2", null, "Work orders"));
+    var ul = el("ul", "history"); c.appendChild(ul);
+    sb.from("work_orders").select("id,wo_no,status,assignee_name,scheduled_for,total_cost").eq("request_id", row.id).order("created_at").then(function (r) {
+      (r.data || []).forEach(function (w) { var li = el("li"); var a = el("a", null, "WO-" + w.wo_no + "  ·  " + w.status.replace("_", " ") + (w.assignee_name ? "  ·  " + w.assignee_name : "") + (w.scheduled_for ? "  ·  " + when(w.scheduled_for) : "")); a.href = "work-orders/#wo=" + w.id; li.appendChild(a); ul.appendChild(li); });
+      if (!(r.data || []).length) ul.appendChild(el("li", null, "None yet."));
+    });
+    var a = el("a", "btn btn-primary", "Create work order"); a.id = "mkwo"; a.href = "work-orders/#new=" + row.id; c.appendChild(a);
+    return c;
   }
 
   // go
