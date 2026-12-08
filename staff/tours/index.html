@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Showings | Stone Creek Apartments staff</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#1d4f91">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://dqgvhwyqsyzgwojsnhhd.supabase.co; connect-src 'self' https://dqgvhwyqsyzgwojsnhhd.supabase.co; base-uri 'self'; form-action 'self'">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231d4f91'/%3E%3Cpath d='M16 6 5 16h3v10h16V16h3z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../../assets/forms.css">
+<link rel="stylesheet" href="../../assets/staff.css">
+<link rel="stylesheet" href="../../assets/rentroll.css">
+<link rel="stylesheet" href="../../assets/pms.css">
+</head>
+<body>
+<header>
+ <div class="wrap">
+  <a href="../../" aria-label="Stone Creek Apartments home"><img src="../../assets/logo.jpg" alt="Stone Creek Apartments logo" width="409" height="152"></a>
+  <div class="who" id="who" hidden><span id="whoname"></span> <a class="btn btn-ghost" href="../">Office</a></div>
+ </div>
+</header>
+
+<main class="wrap wide rr-wide">
+ <div id="loading" class="lead">Loading...</div>
+ <section id="needsignin" hidden><h1>Showings</h1><div class="box warn">Please sign in on the <a href="../">staff page</a> first, then come back here.</div></section>
+ <section id="nostaff" hidden><h1>Showings</h1><div class="box warn">This login does not have access to this page. Ask the office manager.</div></section>
+ <section id="app" hidden>
+  <div id="listview">
+   <h1>Showings</h1>
+   <div class="toolbar">
+    <label for="fstatus" class="lab">Show</label>
+    <select id="fstatus"><option value="upcoming">Upcoming (requested + confirmed)</option><option value="requested">Needs confirming</option><option value="confirmed">Confirmed</option><option value="past">Past</option><option value="cancelled">Cancelled</option><option value="all">All</option></select>
+    <label for="q" class="lab">Search</label><input type="search" id="q" placeholder="Name, phone, floor plan..." autocomplete="off">
+    <button type="button" class="btn btn-ghost" id="refresh">Refresh</button>
+   </div>
+   <div id="kpis" class="kpis"></div>
+   <div id="listmsg" class="hint" aria-live="polite"></div>
+   <ul id="list" class="list"></ul>
+  </div>
+  <div id="detailview" hidden>
+   <button type="button" class="small-btn" id="back">&larr; Back to showings</button>
+   <div id="detail"></div>
+  </div>
+ </section>
+</main>
+
+<footer><div class="wrap wide">Staff area. Resident information is private. Never type Social Security, bank or card numbers anywhere.</div></footer>
+
+<script src="../../assets/config.js"></script>
+<script src="../../assets/vendor/supabase-js-2.120.0.umd.js"></script>
+<script src="../../assets/sc-common.js"></script>
+<script src="../../assets/tours.js"></script>
+</body>
+</html>

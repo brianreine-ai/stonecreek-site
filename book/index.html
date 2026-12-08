@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Book a Showing | Stone Creek Apartments, Slidell, LA</title>
+<meta name="description" content="Pick a time online to see an apartment at Stone Creek Apartments, 400 Joseph St, Slidell, LA 70458. Questions? Call (985) 781-0149.">
+<meta name="theme-color" content="#1d4f91">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231d4f91'/%3E%3Cpath d='M16 6 5 16h3v10h16V16h3z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../assets/forms.css">
+<link rel="stylesheet" href="../assets/book.css">
+</head>
+<body>
+<header>
+ <div class="wrap">
+  <a href="../" aria-label="Stone Creek Apartments home"><img src="../assets/logo.jpg" alt="Stone Creek Apartments logo" width="409" height="152"></a>
+  <a class="btn btn-primary" data-phone href="tel:+19857810149">Call (985) 781-0149</a>
+ </div>
+</header>
+
+<main class="wrap">
+ <h1>Book a showing</h1>
+ <p class="lead">Pick a time to see an apartment in person. Showings are 30 minutes at the leasing office, 400 Joseph St, during office hours (<span data-hours>Monday–Friday, 9:00 AM–5:00 PM</span>). All times are Central time.</p>
+
+ <div class="box danger"><strong>Never enter your Social Security number or any bank or card number here.</strong> We only need your name and how to reach you.</div>
+
+ <div id="done" class="box ok" hidden tabindex="-1"></div>
+
+ <form id="formwrap" novalidate>
+  <div class="hp" aria-hidden="true"><label>Leave this empty <input type="text" id="website" tabindex="-1" autocomplete="off"></label></div>
+
+  <fieldset>
+   <legend>1. Which floor plan?</legend>
+   <div class="field"><label for="floor_plan">Floor plan you're interested in</label>
+    <select id="floor_plan">
+     <option value="Not sure">Not sure yet</option>
+     <option value="Evangeline">Evangeline · 1 bed · 580 sq ft · from $775</option>
+     <option value="Feliciana">Feliciana · 1 bed · 650 sq ft · from $875</option>
+     <option value="Vermillion">Vermillion · 1 bed · 770 sq ft · from $1,000</option>
+     <option value="Acadianne">Acadianne · 2 bed · 930 sq ft · from $1,250</option>
+     <option value="Any 1 bedroom">Any 1 bedroom</option>
+    </select>
+   </div>
+  </fieldset>
+
+  <fieldset>
+   <legend>2. Pick a day</legend>
+   <div id="days" class="chips" role="group" aria-label="Day"><p class="hint">Loading open times…</p></div>
+  </fieldset>
+
+  <fieldset>
+   <legend>3. Pick a time</legend>
+   <div id="times" class="chips" role="group" aria-label="Time"><p class="hint">Pick a day first.</p></div>
+  </fieldset>
+
+  <fieldset>
+   <legend>4. Your contact info</legend>
+   <div class="row two">
+    <div class="field"><label for="full_name">Full name</label><input type="text" id="full_name" autocomplete="name" maxlength="100" required></div>
+    <div class="field"><label for="phone">Mobile phone</label><input type="tel" id="phone" autocomplete="tel" inputmode="tel" maxlength="20" required></div>
+   </div>
+   <div class="field"><label for="email">Email <span class="hint">(optional)</span></label><input type="email" id="email" autocomplete="email" maxlength="200"></div>
+   <div class="field"><label for="notes">Anything we should know? <span class="hint">(optional: move-in date, pets, questions)</span></label><textarea id="notes" maxlength="1000"></textarea></div>
+  </fieldset>
+
+  <p class="hint">Your time is held as a request. The leasing office will call or text to confirm it. Need a different time? Call <a data-phone href="tel:+19857810149">(985) 781-0149</a>.</p>
+  <div id="msg" class="msg" role="alert" aria-live="assertive"></div>
+  <button type="submit" class="btn btn-primary" id="submit">Request this showing</button>
+ </form>
+
+ <p class="next">Ready already? <a href="../apply/">Apply online</a> · <a href="../#lease-online">How leasing online works</a></p>
+</main>
+
+<footer><div class="wrap">Stone Creek Apartments · 400 Joseph St, Slidell, LA 70458 · <a data-phone href="tel:+19857810149">(985) 781-0149</a> · Equal Housing Opportunity</div></footer>
+
+<script src="../assets/config.js"></script>
+<script src="../assets/book.js"></script>
+</body>
+</html>

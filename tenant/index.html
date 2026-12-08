@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Resident portal | Stone Creek Apartments</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#1d4f91">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://dqgvhwyqsyzgwojsnhhd.supabase.co; connect-src 'self' https://dqgvhwyqsyzgwojsnhhd.supabase.co; base-uri 'self'; form-action 'self'">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231d4f91'/%3E%3Cpath d='M16 6 5 16h3v10h16V16h3z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../assets/forms.css">
+<link rel="stylesheet" href="../assets/staff.css">
+<link rel="stylesheet" href="../assets/pms.css">
+</head>
+<body>
+<header>
+ <div class="wrap">
+  <a href="../" aria-label="Stone Creek Apartments home"><img src="../assets/logo.jpg" alt="Stone Creek Apartments logo" width="409" height="152"></a>
+  <div class="who" id="who" hidden><span id="whoname"></span> <button type="button" class="btn btn-ghost" id="signout">Sign out</button></div>
+ </div>
+</header>
+
+<main class="wrap">
+ <div id="loading" class="lead">Loading...</div>
+
+ <section id="signin" hidden>
+  <h1>Resident portal</h1>
+  <p class="lead">For Stone Creek residents. The office sends you an invite link to get started.</p>
+  <form id="signinform" class="card" novalidate>
+   <div class="field"><label for="email">Email</label><input type="email" id="email" autocomplete="username" required maxlength="200"></div>
+   <div class="field"><label for="password">Password</label><input type="password" id="password" autocomplete="current-password" required maxlength="72"></div>
+   <div class="err" id="signinerr" hidden></div>
+   <button type="submit" class="btn btn-primary" id="signinbtn">Sign in</button>
+   <button type="button" class="small-btn" id="forgot">Forgot password?</button>
+   <div class="msg" id="forgotmsg" aria-live="polite"></div>
+  </form>
+  <p class="hint">No login yet? Call the office at <a href="tel:+19857810149">(985) 781-0149</a>. Repairs without a login: <a href="../maintenance/">repair request form</a>.</p>
+ </section>
+
+ <section id="setpw" hidden>
+  <h1>Set your password</h1>
+  <form id="setpwform" class="card" novalidate>
+   <p class="hint">At least 10 characters. You will use your email and this password to sign in.</p>
+   <div class="field"><label for="pw1">New password</label><input type="password" id="pw1" autocomplete="new-password" minlength="10" maxlength="72" required></div>
+   <div class="field"><label for="pw2">Type it again</label><input type="password" id="pw2" autocomplete="new-password" minlength="10" maxlength="72" required></div>
+   <div class="err" id="setpwerr" hidden></div>
+   <button type="submit" class="btn btn-primary" id="setpwbtn">Save password</button>
+  </form>
+ </section>
+
+ <section id="notlinked" hidden>
+  <h1>Resident portal</h1>
+  <div class="box warn">This login is not linked to a current lease. Please call the office at <a href="tel:+19857810149">(985) 781-0149</a>.</div>
+ </section>
+
+ <section id="app" hidden>
+  <h1 id="hello">Welcome</h1>
+  <div id="leases"></div>
+  <div class="card"><h2>Rent and balance</h2>
+   <p>Online balance and payments are coming soon. For now, pay at the office or call <a href="tel:+19857810149">(985) 781-0149</a> with questions about your balance.</p>
+  </div>
+  <form id="repairform" class="card" novalidate>
+   <h2>Request a repair</h2>
+   <p class="hint">For fire, gas smell, flooding or no heat in freezing weather, call 911 or the office right away.</p>
+   <div class="field"><label for="r-cat">What needs fixing?</label><select id="r-cat" required>
+    <option value="">Choose one</option><option value="plumbing">Plumbing</option><option value="electrical">Electrical</option><option value="heating_cooling">Heating or A/C</option><option value="appliance">Appliance</option><option value="washer_dryer">Washer or dryer</option><option value="doors_locks_windows">Doors, locks or windows</option><option value="pests">Pests</option><option value="walls_floors_ceilings">Walls, floors or ceiling</option><option value="smoke_detector">Smoke detector</option><option value="other">Other</option></select></div>
+   <div class="field"><label for="r-urg">How urgent?</label><select id="r-urg"><option value="routine">Routine</option><option value="urgent">Urgent (today if possible)</option><option value="emergency">Emergency</option></select></div>
+   <div class="field"><label for="r-desc">Tell us what is wrong</label><textarea id="r-desc" maxlength="2000" required></textarea></div>
+   <div class="field"><label for="r-phone">Best phone number</label><input type="tel" id="r-phone" autocomplete="tel" maxlength="30" required></div>
+   <div class="field"><label for="r-enter">May we enter if no one is home?</label><select id="r-enter"><option value="yes">Yes</option><option value="call_first">No, call me first</option></select></div>
+   <label class="check"><input type="checkbox" id="r-pets"> There are pets in the unit</label>
+   <div class="err" id="repairerr" hidden></div>
+   <div class="msg" id="repairmsg" aria-live="polite"></div>
+   <button type="submit" class="btn btn-primary" id="repairbtn">Send repair request</button>
+  </form>
+  <div class="card"><h2>My repair requests</h2><ul class="history" id="myreq"></ul></div>
+ </section>
+</main>
+
+<footer><div class="wrap">Stone Creek Apartments, 400 Joseph St, Slidell, LA 70458. Never type Social Security, bank or card numbers on this site.</div></footer>
+
+<script src="../assets/config.js"></script>
+<script src="../assets/vendor/supabase-js-2.120.0.umd.js"></script>
+<script src="../assets/tenant.js"></script>
+</body>
+</html>

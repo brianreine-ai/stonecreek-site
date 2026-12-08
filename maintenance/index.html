@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Maintenance Request | Stone Creek Apartments, Slidell, LA</title>
+<meta name="theme-color" content="#1d4f91">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231d4f91'/%3E%3Cpath d='M16 6 5 16h3v10h16V16h3z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../assets/forms.css">
+</head>
+<body>
+<header>
+ <div class="wrap">
+  <a href="../" aria-label="Stone Creek Apartments home"><img src="../assets/logo.jpg" alt="Stone Creek Apartments logo" width="409" height="152"></a>
+  <a class="btn btn-primary" data-phone href="tel:+19857810149">Call (985) 781-0149</a>
+ </div>
+</header>
+
+<main class="wrap">
+ <h1>Maintenance request</h1>
+ <p class="lead">Tell us what needs fixing. The office team receives every request. Office hours: <span data-hours>Monday–Friday, 9:00 AM–5:00 PM</span>. Email: <a data-email href="mailto:rent@stonecreekapartmentsslidell.com">rent@stonecreekapartmentsslidell.com</a>.</p>
+
+ <div id="notready" class="box warn" hidden><strong>Online requests are not open yet.</strong> Please call the leasing office.</div>
+
+ <div class="box danger">
+  <strong>Emergency?</strong> For fire, a gas smell, or anyone in danger, call 911 first.
+  <span id="after-hours">For other urgent problems, call the office at <a data-phone href="tel:+19857810149">(985) 781-0149</a> during office hours. A form cannot reach us fast enough in an emergency.</span>
+ </div>
+
+ <div id="done" class="box ok" hidden></div>
+
+ <div id="formwrap">
+  <div class="hp" aria-hidden="true"><label>Leave this empty <input type="text" id="website" tabindex="-1" autocomplete="off"></label></div>
+
+  <fieldset>
+   <legend>Who and where</legend>
+   <div class="row two">
+    <div class="field"><label for="reporter_name">Your name *</label><input type="text" id="reporter_name" autocomplete="name" maxlength="120" required></div>
+    <div class="field"><label for="unit">Building and apartment number *</label><input type="text" id="unit" maxlength="40" placeholder="e.g. Building 4, Apt 204" required></div>
+   </div>
+   <div class="row two">
+    <div class="field"><label for="phone">Phone *</label><input type="tel" id="phone" autocomplete="tel" maxlength="30" required></div>
+    <div class="field"><label for="email">Email (optional)</label><input type="email" id="email" autocomplete="email" maxlength="200"></div>
+   </div>
+  </fieldset>
+
+  <fieldset>
+   <legend>The problem</legend>
+   <div class="row two">
+    <div class="field"><label for="category">What kind of problem? *</label>
+     <select id="category">
+      <option value="">Select one</option>
+      <option value="plumbing">Plumbing (leak, clog, toilet, water heater)</option>
+      <option value="electrical">Electrical (outlet, light, breaker)</option>
+      <option value="heating_cooling">Heating or air conditioning</option>
+      <option value="appliance">Appliance (stove, fridge, dishwasher)</option>
+      <option value="washer_dryer">Washer or dryer</option>
+      <option value="doors_locks_windows">Doors, locks or windows</option>
+      <option value="pests">Pests</option>
+      <option value="walls_floors_ceilings">Walls, floors or ceiling</option>
+      <option value="smoke_detector">Smoke detector</option>
+      <option value="other">Something else</option>
+     </select>
+    </div>
+    <div class="field"><label for="urgency">How urgent is it?</label>
+     <select id="urgency">
+      <option value="routine">Routine: can wait a few days</option>
+      <option value="urgent">Urgent: affecting daily life (no hot water, no A/C)</option>
+      <option value="emergency">Emergency: active leak or flooding, no heat in cold weather</option>
+     </select>
+     <span class="hint">Remember: for fire or a gas smell, call 911.</span>
+    </div>
+   </div>
+   <div class="field"><label for="description">Describe the problem *</label><textarea id="description" maxlength="2000" placeholder="Where is it, when did it start, anything we should know?"></textarea></div>
+  </fieldset>
+
+  <fieldset>
+   <legend>Photos (optional)</legend>
+   <p class="hint">Up to 4 photos help us bring the right parts. Please do not photograph people, documents or cards.</p>
+   <input type="file" id="photo_input" accept="image/*" multiple>
+   <div id="photo_err" class="err" hidden></div>
+   <div class="photos" id="photo_grid"></div>
+  </fieldset>
+
+  <fieldset>
+   <legend>Entering your apartment</legend>
+   <input type="hidden" name="enter" value="yes">
+   <p class="meta">Per your lease, once you submit a request our staff may enter your apartment to make the repair without further notice. In an emergency, staff may enter at any time.</p>
+   <label class="check"><input type="checkbox" id="pets_in_unit"><span>There is a pet in the apartment.</span></label>
+  </fieldset>
+
+  <div id="turnstile" style="margin:0 0 12px"></div>
+  <div id="error" class="err" role="alert" hidden></div>
+  <div class="actions">
+   <button type="button" class="btn btn-primary" id="submit">Send request</button>
+   <a class="btn btn-ghost" href="../">Back to home page</a>
+  </div>
+ </div>
+</main>
+
+<footer>
+ <div class="wrap">
+  <p>Stone Creek Apartments · 400 Joseph St, Slidell, LA 70458 · <a data-phone href="tel:+19857810149">(985) 781-0149</a> · <a data-email href="mailto:rent@stonecreekapartmentsslidell.com">rent@stonecreekapartmentsslidell.com</a></p>
+  <p>Equal Housing Opportunity.</p>
+ </div>
+</footer>
+
+<script src="../assets/config.js"></script>
+<script src="../assets/forms.js"></script>
+<script>
+(function(){
+  var S=window.SC,C=S.C,$=S.$;
+
+  // PENDING (Brian): after-hours emergency number. Hidden until set in assets/config.js
+  if(C.EMERGENCY_PHONE_DISPLAY){
+    $('#after-hours').innerHTML='For after-hours emergencies such as active flooding or no heat in cold weather, call <a href="tel:'+S.esc(C.EMERGENCY_PHONE_TEL)+'">'+S.esc(C.EMERGENCY_PHONE_DISPLAY)+'</a>. A form cannot reach us fast enough in an emergency.';
+  }
+  S.loadTurnstile();
+
+  // Photos: shrink and re-encode as JPEG in the browser. This also removes location data from phone photos.
+  var photos=[]; // {blob, url}
+  var MAX=4;
+  function showPhotoErr(m){var e=$('#photo_err');e.textContent=m;e.hidden=!m}
+  function render(){
+    var g=$('#photo_grid');g.innerHTML='';
+    photos.forEach(function(p,i){
+      var d=document.createElement('div');
+      var im=document.createElement('img');im.src=p.url;im.alt='Photo '+(i+1);
+      var b=document.createElement('button');b.type='button';b.textContent='×';b.setAttribute('aria-label','Remove photo '+(i+1));
+      b.onclick=function(){URL.revokeObjectURL(p.url);photos.splice(i,1);render()};
+      d.appendChild(im);d.appendChild(b);g.appendChild(d);
+    });
+  }
+  function shrink(file){
+    return new Promise(function(res,rej){
+      var img=new Image(),u=URL.createObjectURL(file);
+      img.onload=function(){
+        var m=1600,s=Math.min(1,m/Math.max(img.width,img.height));
+        var c=document.createElement('canvas');c.width=Math.round(img.width*s);c.height=Math.round(img.height*s);
+        c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+        URL.revokeObjectURL(u);
+        c.toBlob(function(b){b?res(b):rej(new Error('encode'))},'image/jpeg',0.82);
+      };
+      img.onerror=function(){URL.revokeObjectURL(u);rej(new Error('decode'))};
+      img.src=u;
+    });
+  }
+  $('#photo_input').addEventListener('change',async function(ev){
+    showPhotoErr('');
+    var files=Array.prototype.slice.call(ev.target.files);ev.target.value='';
+    for(var i=0;i<files.length;i++){
+      if(photos.length>=MAX){showPhotoErr('Up to '+MAX+' photos.');break}
+      try{var b=await shrink(files[i]);photos.push({blob:b,url:URL.createObjectURL(b)})}
+      catch(e){showPhotoErr('One photo could not be read. Please use a JPG or PNG.')}
+    }
+    render();
+  });
+
+  function v(id){return $('#'+id).value.trim()}
+  var btn=$('#submit'),err=$('#error');
+  function fail(m){err.textContent=m;err.hidden=false;err.scrollIntoView({block:'center'})}
+
+  btn.addEventListener('click',async function(){
+    err.hidden=true;
+    if(!v('reporter_name')||!v('unit')||!v('phone')||!v('category')||v('description').length<5) return fail('Please fill in your name, apartment, phone, the problem type and a short description.');
+    var payload={
+      website:$('#website').value,reporter_name:v('reporter_name'),unit:v('unit'),phone:v('phone'),email:v('email'),
+      category:v('category'),urgency:v('urgency'),description:v('description'),
+      permission_to_enter:(document.querySelector('input[name=enter]:checked')||{}).value||'yes',
+      pets_in_unit:$('#pets_in_unit').checked,photo_count:photos.length
+    };
+    S.setBusy(btn,true,'Send request');
+    try{
+      var r=await S.post('submit-maintenance',payload);
+      var failed=0;
+      for(var i=0;i<photos.length&&i<(r.uploads||[]).length;i++){
+        // Same shape the Supabase client uses for signed uploads (PUT, multipart). Verify against the real project before launch.
+        var fd=new FormData();fd.append('cacheControl','3600');fd.append('',photos[i].blob);
+        try{var u=await fetch(r.uploads[i].url,{method:'PUT',body:fd,headers:{'x-upsert':'false'}});if(!u.ok)failed++}catch(e){failed++}
+      }
+      $('#formwrap').hidden=true;
+      var d=$('#done');d.hidden=false;
+      d.innerHTML='<h2>Request received.</h2><p>Your reference number is <strong>'+S.esc(r.reference)+'</strong>. The office will follow up. Questions? Call <a data-phone href="tel:'+S.esc(C.OFFICE_PHONE_TEL)+'">'+S.esc(C.OFFICE_PHONE_DISPLAY)+'</a> or email <a href="mailto:'+S.esc(C.OFFICE_EMAIL)+'">'+S.esc(C.OFFICE_EMAIL)+'</a>.</p>'+
+        (failed?'<p>'+failed+' photo(s) did not upload. Please tell the office, or send the request again with the photos.</p>':'')+
+        '<p>For anything dangerous, call 911.</p>';
+      window.scrollTo({top:0,behavior:'smooth'});
+    }catch(e){
+      fail(e.message);S.setBusy(btn,false,'Send request');
+    }
+  });
+})();
+</script>
+</body>
+</html>

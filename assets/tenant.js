@@ -1,0 +1,114 @@
+// Stone Creek resident portal (invite only). Tenants only reach their own data through tenant_* database
+// functions that check auth.uid(); they have no direct table access. Text goes on the page with textContent only.
+(function () {
+  "use strict";
+  var C = window.SC_CONFIG || {};
+  var $ = function (id) { return document.getElementById(id); };
+  var startHash = location.hash || "";
+  var linkType = (/[#&]type=([a-z_]+)/.exec(startHash) || [])[1] || "";
+  var linkError = /[#&]error_description=([^&]+)/.exec(startHash);
+  var sb = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_PUBLISHABLE_KEY, {
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: "implicit" }
+  });
+  var CAT = { plumbing: "Plumbing", electrical: "Electrical", heating_cooling: "Heating or A/C", appliance: "Appliance", washer_dryer: "Washer or dryer",
+    doors_locks_windows: "Doors, locks or windows", pests: "Pests", walls_floors_ceilings: "Walls, floors or ceiling", smoke_detector: "Smoke detector", other: "Other" };
+  var STATUS = { new: "Received", seen: "Seen by the office", scheduled: "Scheduled", in_progress: "In progress", done: "Done", cancelled: "Cancelled" };
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function show(id) { ["loading", "signin", "setpw", "notlinked", "app"].forEach(function (s) { $(s).hidden = (s !== id); }); $("who").hidden = !(id === "app" || id === "notlinked" || id === "setpw"); }
+  function err(id, m) { $(id).textContent = m || ""; $(id).hidden = !m; }
+  function money(n) { return n == null ? "" : "$" + Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  function day(d) { if (!d) return ""; var p = String(d).split("-"); return p.length === 3 ? p[1] + "/" + p[2] + "/" + p[0] : d; }
+  function when(iso) { return iso ? new Date(iso).toLocaleString("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }) : ""; }
+  function fact(dl, k, v) { if (v == null || v === "") return; dl.appendChild(el("dt", null, k)); dl.appendChild(el("dd", null, String(v))); }
+  function clearHash() { if (location.hash) history.replaceState(null, "", location.pathname + location.search); }
+
+  $("signinform").addEventListener("submit", function (ev) {
+    ev.preventDefault(); err("signinerr"); $("signinbtn").disabled = true;
+    sb.auth.signInWithPassword({ email: $("email").value.trim(), password: $("password").value }).then(function (r) {
+      $("signinbtn").disabled = false; $("password").value = "";
+      if (r.error) { err("signinerr", "That email and password did not work."); return; }
+      route();
+    });
+  });
+  $("forgot").addEventListener("click", function () {
+    var em = $("email").value.trim();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) { $("forgotmsg").textContent = "Type your email above first."; return; }
+    sb.auth.resetPasswordForEmail(em, { redirectTo: location.origin + location.pathname }).then(function () {
+      $("forgotmsg").textContent = "If that email has a login, a reset link is on its way.";
+    });
+  });
+  $("setpwform").addEventListener("submit", function (ev) {
+    ev.preventDefault(); err("setpwerr");
+    var a = $("pw1").value, b = $("pw2").value;
+    if (a.length < 10) { err("setpwerr", "Use at least 10 characters."); return; }
+    if (a !== b) { err("setpwerr", "The two passwords do not match."); return; }
+    $("setpwbtn").disabled = true;
+    sb.auth.updateUser({ password: a }).then(function (r) {
+      $("setpwbtn").disabled = false; $("pw1").value = ""; $("pw2").value = "";
+      if (r.error) { err("setpwerr", /weak|pwned|leaked/i.test(r.error.message || "") ? "Pick a harder password." : "Could not save. Ask the office for a new link."); return; }
+      linkType = ""; route();
+    });
+  });
+  $("signout").addEventListener("click", function () { sb.auth.signOut().then(function () { location.reload(); }); });
+  sb.auth.onAuthStateChange(function (event) { if (event === "PASSWORD_RECOVERY") { linkType = "recovery"; show("setpw"); } });
+
+  $("repairform").addEventListener("submit", function (ev) {
+    ev.preventDefault(); err("repairerr"); $("repairmsg").textContent = "";
+    var cat = $("r-cat").value, desc = $("r-desc").value.trim(), ph = $("r-phone").value.trim();
+    if (!cat) { err("repairerr", "Choose what needs fixing."); return; }
+    if (desc.length < 5) { err("repairerr", "Tell us a little more about the problem."); return; }
+    if (ph.replace(/\D/g, "").length < 7) { err("repairerr", "Type a phone number we can call."); return; }
+    $("repairbtn").disabled = true;
+    sb.rpc("tenant_submit_request", { p_category: cat, p_urgency: $("r-urg").value, p_description: desc, p_permission_to_enter: $("r-enter").value, p_pets_in_unit: $("r-pets").checked, p_phone: ph }).then(function (r) {
+      $("repairbtn").disabled = false;
+      if (r.error) { err("repairerr", r.error.code === "22023" ? "Please remove any Social Security, bank or card numbers." : (r.error.code === "P0001" ? r.error.message : "Could not send. Please call the office.")); return; }
+      $("repairmsg").className = "msg ok"; $("repairmsg").textContent = "Sent. Your request number is #" + r.data + ".";
+      $("repairform").reset(); loadRequests();
+    });
+  });
+
+  function loadRequests() {
+    sb.rpc("tenant_requests").then(function (r) {
+      var ul = $("myreq"); ul.textContent = "";
+      (r.data || []).forEach(function (m) {
+        var li = el("li"); li.appendChild(el("strong", null, "#" + m.ticket_no + "  " + (CAT[m.category] || m.category) + "  ·  " + (STATUS[m.status] || m.status)));
+        li.appendChild(el("div", "hint", "Sent " + when(m.created_at) + " CT" + (m.scheduled_for ? "  ·  Scheduled " + when(m.scheduled_for) + " CT" : "") + (m.completed_at ? "  ·  Done " + when(m.completed_at) + " CT" : "")));
+        li.appendChild(el("div", null, (m.description || "").slice(0, 160)));
+        ul.appendChild(li);
+      });
+      if (!(r.data || []).length) ul.appendChild(el("li", null, "No requests yet."));
+    });
+  }
+
+  function route() {
+    sb.auth.getSession().then(function (r) {
+      var sess = r.data && r.data.session;
+      if (!sess) { show("signin"); if (linkError) err("signinerr", "That link has expired or was already used. Ask the office for a new one."); return; }
+      $("whoname").textContent = sess.user.email || "";
+      if (linkType === "invite" || linkType === "recovery" || linkType === "magiclink") { clearHash(); show("setpw"); return; }
+      clearHash();
+      sb.rpc("tenant_me").then(function (x) {
+        var me = x.data;
+        if (x.error || !me) { show("notlinked"); return; }
+        $("hello").textContent = "Welcome, " + me.name;
+        var box = $("leases"); box.textContent = "";
+        (me.leases || []).forEach(function (l) {
+          var c = el("div", "card"); c.appendChild(el("h2", null, "Unit " + l.unit + (me.property ? "  ·  " + me.property.name : "")));
+          var dl = el("dl", "facts");
+          fact(dl, "Floor plan", l.floor_plan); fact(dl, "Bedrooms / baths", l.bedrooms != null ? l.bedrooms + " / " + l.bathrooms : "");
+          fact(dl, "Lease start", day(l.start_date)); fact(dl, "Lease end", day(l.end_date)); fact(dl, "Monthly rent", money(l.rent));
+          fact(dl, "Deposit on file", money(l.deposit)); fact(dl, "On the lease", (l.household || []).join(", "));
+          c.appendChild(dl); box.appendChild(c);
+        });
+        if (me.property) { var oc = el("p", "hint", "Office: " + (me.property.address || "") + (me.property.phone ? "  ·  " + me.property.phone : "")); box.appendChild(oc); }
+        show("app"); loadRequests();
+      });
+    });
+  }
+  // let the client read any link tokens first
+  setTimeout(route, 0);
+  var idle;
+  function bump() { clearTimeout(idle); idle = setTimeout(function () { sb.auth.signOut().then(function () { location.reload(); }); }, 60 * 60 * 1000); }
+  ["click", "keydown", "touchstart"].forEach(function (e) { document.addEventListener(e, bump, { passive: true }); });
+  bump();
+})();

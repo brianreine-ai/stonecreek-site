@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rent roll | Stone Creek Apartments staff</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#1d4f91">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://dqgvhwyqsyzgwojsnhhd.supabase.co; base-uri 'self'; form-action 'self'">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231d4f91'/%3E%3Cpath d='M16 6 5 16h3v10h16V16h3z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../../assets/forms.css">
+<link rel="stylesheet" href="../../assets/staff.css">
+<link rel="stylesheet" href="../../assets/rentroll.css">
+<link rel="stylesheet" href="../../assets/pms.css">
+</head>
+<body>
+<header>
+ <div class="wrap">
+  <a href="../../" aria-label="Stone Creek Apartments home"><img src="../../assets/logo.jpg" alt="Stone Creek Apartments logo" width="409" height="152"></a>
+  <div class="who" id="who" hidden><span id="whoname"></span> <a class="btn btn-ghost" href="../">Office</a></div>
+ </div>
+</header>
+
+<main class="wrap wide rr-wide">
+ <div id="loading" class="lead">Loading...</div>
+
+ <section id="needsignin" hidden>
+  <h1>Rent roll</h1>
+  <div class="box warn">Please sign in on the <a href="../">staff page</a> first, then come back here.</div>
+ </section>
+
+ <section id="nostaff" hidden>
+  <h1>Rent roll</h1>
+  <div class="box warn">This login does not have access to the rent roll. Ask the office manager.</div>
+ </section>
+
+ <section id="app" hidden>
+  <h1>Rent roll</h1>
+  <div class="subtabs" role="tablist">
+   <button type="button" role="tab" class="tab" id="view-units" aria-selected="true">Units</button>
+   <button type="button" role="tab" class="tab" id="view-issues" aria-selected="false">Issues to verify <span class="count" id="count-issues"></span></button>
+   <a class="tab" href="../work-orders/">Work orders</a>
+   <a class="tab" href="../accounting/">Accounting</a>
+  </div>
+  <div id="unitsview">
+  <div class="kpis" id="kpis"></div>
+  <div class="toolbar">
+   <label for="q" class="lab">Search</label>
+   <input type="search" id="q" placeholder="Unit, name, building..." autocomplete="off">
+   <label for="fstatus" class="lab">Show</label>
+   <select id="fstatus">
+    <option value="all">All units</option>
+    <option value="occupied">Occupied</option>
+    <option value="vacant">Vacant</option>
+    <option value="owing">Owes a balance</option>
+    <option value="credit">Has a credit</option>
+    <option value="ended">Lease end date passed</option>
+    <option value="soon">Lease ends in next 60 days</option>
+   </select>
+   <label for="fprop" class="lab">Property</label>
+   <select id="fprop"><option value="">All properties</option></select>
+   <label for="fbuilding" class="lab">Building</label>
+   <select id="fbuilding"><option value="">All</option></select>
+   <button type="button" class="btn btn-ghost" id="refresh">Refresh</button>
+  </div>
+  <div id="rrmsg" class="hint" aria-live="polite"></div>
+  <div class="tablewrap">
+   <table class="rr" id="rr">
+    <thead><tr id="rrhead"></tr></thead>
+    <tbody id="rrbody"></tbody>
+    <tfoot id="rrfoot"></tfoot>
+   </table>
+  </div>
+  <p class="hint" id="source"></p>
+  <p class="hint">Tap a row to open the unit: lease, residents, PropertyBoss lines, documents, repairs and ledger.</p>
+  </div>
+  <div id="issuesview" hidden>
+   <p class="lead">Things in the PropertyBoss data that look wrong or need a check. Mark each one Verified (it is right), Fixed, or Dismissed, with a short note.</p>
+   <div class="toolbar">
+    <label for="ikind" class="lab">Kind</label>
+    <select id="ikind"><option value="">All kinds</option></select>
+    <label for="istatus" class="lab">Show</label>
+    <select id="istatus"><option value="open">Open</option><option value="">All</option><option value="verified">Verified</option><option value="fixed">Fixed</option><option value="dismissed">Dismissed</option></select>
+    <button type="button" class="btn btn-ghost" id="irecheck">Re-check now</button>
+   </div>
+   <div id="imsg" class="hint" aria-live="polite"></div>
+   <ul id="ilist" class="list"></ul>
+  </div>
+ </section>
+ <div id="unitpanel" class="panel" hidden><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="up-title"><button type="button" class="small-btn" id="up-close">&times; Close</button><div id="up-body"></div></div></div>
+</main>
+
+<footer><div class="wrap wide">Staff area. Resident information is private. Never type Social Security, bank or card numbers anywhere.</div></footer>
+
+<script src="../../assets/config.js"></script>
+<script src="../../assets/vendor/supabase-js-2.120.0.umd.js"></script>
+<script src="../../assets/sc-common.js"></script>
+<script src="../../assets/unitdetail.js"></script>
+<script src="../../assets/rentroll.js"></script>
+</body>
+</html>
