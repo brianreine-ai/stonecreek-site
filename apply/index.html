@@ -146,6 +146,7 @@
    <strong>Application fee notice (Louisiana R.S. 9:3258.1)</strong>
    <ul>
     <li><strong>Fee:</strong> the application fee is <strong id="lafee">$__</strong> per applicant. You pay it online on Stripe's secure page after you submit this form. It is not collected on this page.</li>
+    <li id="laadmin" hidden><strong>Administrative fee:</strong> <strong id="ladminfee">$__</strong>, also due when you apply. It is paid in the same online checkout as the application fee, so the total due when you apply is <strong id="latotal">$__</strong>.</li>
     <li><strong>What we consider:</strong> in deciding whether to rent to you we consider credit scores and credit history, employment history and income, criminal history, and eviction records.</li>
     <li><strong>Financial hardship statement:</strong> you may share, in good faith, a statement of 200 words or less explaining that you experienced financial hardship from a state or federally declared disaster or emergency, such as the COVID-19 pandemic or a hurricane, and how that hardship affected your credit, employment, or rental history. If you have one, type it in the Comments box above.</li>
    </ul>
@@ -216,12 +217,14 @@
   if(C.SCREENING_URL){var s=$('#screenbox');s.hidden=false;s.innerHTML='<strong>Next step after you submit:</strong> you will be sent to '+S.esc(C.SCREENING_NAME||'our screening company')+' to verify your identity and pay for your credit and background report. That is where Social Security numbers are handled, never on this page.'}
 
   // Online application fee (Stripe, test mode). The amount comes from the database (public_app_fee), never from this page.
-  var feeCents=0,payOn=!!C.ONLINE_PAYMENTS&&!!C.SUPABASE_URL;
+  var feeCents=0,adminCents=0,payOn=!!C.ONLINE_PAYMENTS&&!!C.SUPABASE_URL;
   function usd(c){return '$'+(c/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})}
   if(payOn){
     fetch(C.SUPABASE_URL.replace(/\/$/,'')+'/rest/v1/rpc/public_app_fee',{method:'POST',headers:{'content-type':'application/json',apikey:C.SUPABASE_PUBLISHABLE_KEY},body:'{}'})
       .then(function(r){return r.ok?r.json():null}).then(function(d){
-        if(d&&d.cents>0){feeCents=d.cents;$('#lafee').textContent=usd(d.cents);$('#lanotice').hidden=false}else{payOn=false}
+        if(d&&d.cents>0){feeCents=d.cents;adminCents=d.admin_cents>0?d.admin_cents:0;$('#lafee').textContent=usd(d.cents);
+          if(adminCents){$('#ladminfee').textContent=usd(adminCents);$('#latotal').textContent=usd(feeCents+adminCents);$('#laadmin').hidden=false}
+          $('#lanotice').hidden=false}else{payOn=false}
       }).catch(function(){payOn=false});
   }
 
@@ -261,8 +264,8 @@
       d.innerHTML='<h2>Thank you. We received your application.</h2><p>Your reference number is <strong>'+S.esc(r.reference)+'</strong>.</p>'+next;
       if(payOn&&feeCents>0){
         var pb=document.createElement('div');pb.className='box';
-        pb.innerHTML='<p><strong>Last step: pay the '+S.esc(usd(feeCents))+' application fee.</strong> You will go to Stripe\'s secure page. We never see or store your card number.</p>';
-        var pbtn=document.createElement('button');pbtn.type='button';pbtn.className='btn btn-primary';pbtn.textContent='Pay application fee';
+        pb.innerHTML='<p><strong>Last step: pay '+(adminCents?S.esc(usd(feeCents+adminCents))+': the '+S.esc(usd(feeCents))+' application fee and the '+S.esc(usd(adminCents))+' administrative fee.':'the '+S.esc(usd(feeCents))+' application fee.')+'</strong> You will go to Stripe\'s secure page. We never see or store your card number.</p>';
+        var pbtn=document.createElement('button');pbtn.type='button';pbtn.className='btn btn-primary';pbtn.textContent=adminCents?'Pay application and administrative fees':'Pay application fee';
         var pmsg=document.createElement('div');pmsg.className='err';pmsg.hidden=true;
         pbtn.addEventListener('click',async function(){
           pbtn.disabled=true;pmsg.hidden=true;

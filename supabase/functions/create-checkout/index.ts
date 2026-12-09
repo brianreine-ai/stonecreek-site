@@ -52,6 +52,8 @@ Deno.serve(async (req) => {
   let customerEmail: string | undefined;
   let productName = "Payment";
   let productDesc: string | undefined;
+  // deno-lint-ignore no-explicit-any
+  let lineItems: any[] | null = null;
 
   if (kind === "application_fee") {
     // light abuse limit: 10 checkout starts per IP per hour (reuses the application attempts log; counted separately by a marker hash)
@@ -73,14 +75,21 @@ Deno.serve(async (req) => {
     if (done && done.length) return out(req, { error: "The application fee was already paid. Thank you." }, 409);
     const { data: fee } = await db.rpc("public_app_fee");
     const feeCents = Number((fee as { cents?: number } | null)?.cents ?? 0);
+    const adminCents = Number((fee as { admin_cents?: number } | null)?.admin_cents ?? 0);
     if (!feeCents) return out(req, { error: "The application fee is not set up yet. Please call the office." }, 503);
     methods = ["card"];
     customerEmail = email;
     productName = "Rental application fee";
     productDesc = `Application A-${m[1]}, Stone Creek Apartments, 400 Joseph St, Slidell, LA`;
+    // Both apply-time fees in one checkout: $50 application fee + $25 administrative fee (amounts from charge_types).
+    lineItems = [{ quantity: 1, price_data: { currency: "usd", unit_amount: feeCents, product_data: { name: productName, description: productDesc } } }];
+    if (adminCents > 0) {
+      lineItems.push({ quantity: 1, price_data: { currency: "usd", unit_amount: adminCents, product_data: { name: "Administrative fee", description: `Due with application A-${m[1]}, Stone Creek Apartments` } } });
+    }
     row = {
-      property_id: app.property_id, kind, amount_cents: feeCents, initiated_by: "applicant", application_id: app.id,
-      payer_name: app.full_name, payer_email: email, description: `Application fee, A-${m[1]}`,
+      property_id: app.property_id, kind, amount_cents: feeCents + adminCents, initiated_by: "applicant", application_id: app.id,
+      payer_name: app.full_name, payer_email: email,
+      description: adminCents > 0 ? `Application fee + administrative fee, A-${m[1]}` : `Application fee, A-${m[1]}`,
     };
   } else if (kind === "rent" || kind === "deposit" || kind === "other") {
     const token = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
@@ -139,7 +148,7 @@ Deno.serve(async (req) => {
     customer_email: customerEmail,
     allowed_payment_method_types: types,
     wallet_options: { link: { display: "never" } }, // only the methods we list; Link would add bank/Klarna options
-    line_items: [{ quantity: 1, price_data: { currency: "usd", unit_amount: row.amount_cents, product_data: { name: productName, description: productDesc } } }],
+    line_items: lineItems ?? [{ quantity: 1, price_data: { currency: "usd", unit_amount: row.amount_cents, product_data: { name: productName, description: productDesc } } }],
     metadata: { sp_id: sp.id, kind },
     payment_intent_data: { metadata: { sp_id: sp.id, kind }, description: `${productName}, Stone Creek Apartments` },
     payment_method_options: types.includes("us_bank_account")
