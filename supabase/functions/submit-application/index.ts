@@ -1,6 +1,6 @@
 // POST /functions/v1/submit-application  (verify_jwt = false: public form, protected by Turnstile + rate limit)
 // Sends a short staff alert email only when ALERTS_ENABLED=true (see _shared/common.ts). Never emails or texts the applicant.
-import { admin, background, clientIp, corsHeaders, json, looksSensitive, num, rateLimitOk, sendAlert, sha256Hex, str, verifyTurnstile } from "../_shared/common.ts";
+import { admin, BRIAN_ALERT_COPY, clientIp, corsHeaders, isPreviewRequest, json, looksSensitive, num, rateLimitOk, sendAlert, sha256Hex, str, verifyTurnstile } from "../_shared/common.ts";
 
 const CONSENT_VERSION = "2026-12-draft-1";
 const UNITS = ["Evangeline", "Feliciana", "Vermillion", "Acadianne", "No preference"];
@@ -68,12 +68,13 @@ Deno.serve(async (req) => {
     consent_at: new Date().toISOString(),
     consent_version: CONSENT_VERSION,
     ip_hash: ipHash,
+    is_preview: isPreviewRequest(req),
   };
 
   if (!row.full_name || !row.email || !row.phone || !row.current_address) {
     return json(req, { error: "Please fill in name, email, phone and current address." }, 400);
   }
-  if (looksSensitive(JSON.stringify({ ...row, ip_hash: "" }))) {
+  if (looksSensitive(JSON.stringify({ ...row, ip_hash: "", is_preview: false }))) {
     return json(req, { error: "Please remove any Social Security, ID, bank or card numbers. We never ask for them here." }, 400);
   }
 
@@ -82,11 +83,11 @@ Deno.serve(async (req) => {
     console.error("application insert failed", error.code, error.message);
     return json(req, { error: "We could not save your application. Please call the office." }, 500);
   }
-  background(sendAlert(`New application A-${data.application_no}`, [
+  await sendAlert("application", `A-${data.application_no}`, `New application A-${data.application_no}`, [
     ["Type", "Rental application"],
     ["Reference", `A-${data.application_no}`],
     ["Applicant", row.full_name ?? ""],
     ["Unit type wanted", row.unit_type_pref ?? "not given"],
-  ]));
+  ], [Deno.env.get("ALERT_TO") ?? "rent@stonecreekapartmentsslidell.com", BRIAN_ALERT_COPY], row.is_preview);
   return json(req, { ok: true, reference: `A-${data.application_no}` });
 });

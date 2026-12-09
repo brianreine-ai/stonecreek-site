@@ -21,16 +21,20 @@
 
 <main class="wrap">
  <h1>Maintenance request</h1>
- <p class="lead">Tell us what needs fixing. The office team receives every request. Office hours: <span data-hours>Monday–Friday, 9:00 AM–5:00 PM</span>. Email: <a data-email href="mailto:rent@stonecreekapartmentsslidell.com">rent@stonecreekapartmentsslidell.com</a>.</p>
+ <p class="lead">Tell us what needs fixing. The office team receives every request. Email: <a data-email href="mailto:rent@stonecreekapartmentsslidell.com">rent@stonecreekapartmentsslidell.com</a>.</p>
 
  <div id="notready" class="box warn" hidden><strong>Online requests are not open yet.</strong> Please call the leasing office.</div>
 
- <div class="box danger">
-  <strong>Emergency?</strong> For fire, a gas smell, or anyone in danger, call 911 first.
-  <span>For other urgent problems, call the office at <a data-phone href="tel:+19857810149">(985) 781-0149</a> during office hours. A form cannot reach us fast enough in an emergency.</span>
+ <div class="box info" id="office-box">
+  <strong>Office hours: <span data-hours>Monday–Friday, 9:00 AM–5:00 PM</span></strong>
+  <span>For an urgent problem during office hours, call the office at <a data-phone href="tel:+19857810149">(985) 781-0149</a>. A form cannot reach us fast enough in an emergency.</span>
  </div>
- <!-- After-hours emergency line. Wording and number live in assets/config.js (EMERGENCY_TEXT / EMERGENCY_PHONE_*). -->
- <p id="after-hours" class="box danger" hidden></p>
+
+ <div class="box danger" id="emergency-box">
+  <strong>Emergency or after hours?</strong> For fire, a gas smell, or anyone in danger, call 911 first.
+  <!-- After-hours emergency line. Wording and number live in assets/config.js (EMERGENCY_TEXT / EMERGENCY_PHONE_*). -->
+  <p id="after-hours" hidden></p>
+ </div>
 
  <div id="done" class="box ok" hidden></div>
 

@@ -160,3 +160,6 @@ ul.ticks li:before{content:"";position:absolute;left:5px;top:.4em;width:7px;heig
 .fp img{width:100%;height:220px;object-fit:contain;background:#fff;display:block;padding:6px}
 .fp span{display:block;text-align:center;font-size:.8rem;color:var(--muted);padding:4px 0 6px;border-top:1px solid var(--line)}
 .fp:hover{border-color:var(--blue)}
+
+.fp-none{display:flex;align-items:center;justify-content:center;min-height:220px;padding:16px;text-align:center;color:var(--muted);font-size:.95rem;background:#fff}
+.fp-none a{color:var(--blue);font-weight:700}
