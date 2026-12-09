@@ -17,9 +17,11 @@ window.SC_CONFIG = {
   // PENDING: which screening service Brian picks. Full https link, or "" until chosen.
   SCREENING_URL: "",
   SCREENING_NAME: "",            // e.g. "TransUnion SmartMove"
-  // Fees shown at the top of /apply/. "" hides a line. When each is due is not in any source yet, so the office explains it.
-  APPLICATION_FEE_TEXT: "$50 per applicant. The office will tell you how and when to pay it",
-  ADMIN_FEE_TEXT: "$25. The office will explain when it's due",
+  // Fees shown at the top of /apply/. "" hides a line. Both are due when you apply (Brian, Dec 9, 2026).
+  APPLICATION_FEE_TEXT: "$50 per applicant, due when you apply",
+  ADMIN_FEE_TEXT: "$25, due when you apply",
+  // Extra line under the fees. Main: online pay is not live, so the office explains how to pay.
+  FEES_NOTE: "The office will contact you about how to pay.",
   // After-hours emergency line on /maintenance/ (Brian, Dec 9, 2026: office line, answered by the answering service).
   // To switch services, change these three. {phone} becomes the tap-to-call link. "" for EMERGENCY_PHONE_DISPLAY hides the line.
   EMERGENCY_PHONE_DISPLAY: "(985) 781-0149",
