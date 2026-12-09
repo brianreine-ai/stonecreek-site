@@ -7,7 +7,7 @@
 //   3) kind "rent" | "deposit" | "other"  (signed-in staff: admin, manager or finance): { kind, lease_id, amount, description? }
 //                              Staff get a link to hand to the tenant themselves. This function sends no email and no text.
 // Card and US bank account (ACH) are offered for 2 and 3. No card or bank number ever touches our site or database.
-import { admin, clientIp, corsHeaders, sha256Hex } from "../_shared/common.ts";
+import { admin, clientIp, corsHeaders, isPreviewRequest, sha256Hex } from "../_shared/common.ts";
 import { stripe, TEST_ONLY } from "../_shared/stripe.ts";
 
 const BASES: Record<string, string> = {
@@ -66,7 +66,7 @@ Deno.serve(async (req) => {
     const m = /^A-?(\d{1,9})$/i.exec(String(b.application_ref ?? "").trim());
     const email = String(b.email ?? "").trim().toLowerCase();
     if (!m || !EMAIL.test(email)) return out(req, { error: "Type your reference number (like A-12) and the email on your application." }, 400);
-    const { data: app } = await db.from("applications").select("id, property_id, full_name, email, fee_status").eq("application_no", Number(m[1])).maybeSingle();
+    const { data: app } = await db.from("applications").select("id, property_id, full_name, email, fee_status, is_preview").eq("application_no", Number(m[1])).maybeSingle();
     if (!app || String(app.email ?? "").trim().toLowerCase() !== email) {
       return out(req, { error: "We could not match that reference number and email. Please check them or call the office." }, 404);
     }
@@ -87,7 +87,7 @@ Deno.serve(async (req) => {
       lineItems.push({ quantity: 1, price_data: { currency: "usd", unit_amount: adminCents, product_data: { name: "Administrative fee", description: `Due with application A-${m[1]}, Stone Creek Apartments` } } });
     }
     row = {
-      property_id: app.property_id, kind, amount_cents: feeCents + adminCents, initiated_by: "applicant", application_id: app.id,
+      property_id: app.property_id, kind, amount_cents: feeCents + adminCents, initiated_by: "applicant", application_id: app.id, is_preview: !!app.is_preview,
       payer_name: app.full_name, payer_email: email,
       description: adminCents > 0 ? `Application fee + administrative fee, A-${m[1]}` : `Application fee, A-${m[1]}`,
     };
@@ -139,7 +139,7 @@ Deno.serve(async (req) => {
   }
 
   // ---------- save the attempt, then ask Stripe for the session ----------
-  const { data: sp, error: insErr } = await db.from("stripe_payments").insert({ ...row, livemode: false }).select("id").single();
+  const { data: sp, error: insErr } = await db.from("stripe_payments").insert({ ...row, livemode: false, is_preview: isPreviewRequest(req) || !!row.is_preview }).select("id").single();
   if (insErr || !sp) { console.error("stripe_payments insert", insErr?.code, insErr?.message); return out(req, { error: "Could not start the payment. Please call the office." }, 500); }
 
   const make = (types: string[]) => stripe(db, "POST", "checkout/sessions", {

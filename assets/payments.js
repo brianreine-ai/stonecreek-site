@@ -36,14 +36,14 @@
       var st = el("td"); st.appendChild(el("span", "badge " + (BADGE[r.status] || ""), STATUS[r.status] || r.status)); if (r.failure_message) st.appendChild(el("div", "hint", r.failure_message)); tr.appendChild(st);
       tr.appendChild(el("td", "", r.method === "us_bank_account" ? "Bank (ACH)" : r.method === "card" ? "Card" : ""));
       tr.appendChild(el("td", "", r.stripe_payment_intent_id || ""));
-      tr.appendChild(el("td", "", r.livemode ? "LIVE" : "Test"));
+      var md = el("td", "", r.livemode ? "LIVE" : "Test"); if (r.is_preview && window.SCNav) { md.appendChild(document.createTextNode(" ")); md.appendChild(window.SCNav.pvBadge()); } tr.appendChild(md);
       tb.appendChild(tr);
     });
     $("msg").textContent = list.length + " of " + rows.length + " shown";
   }
 
   function load() {
-    sb.from("stripe_payments").select("id, created_at, paid_at, kind, description, amount_cents, amount_refunded_cents, status, method, livemode, initiated_by, payer_name, payer_email, stripe_payment_intent_id, stripe_checkout_session_id, failure_message")
+    (window.SCNav ? window.SCNav.pvq : function (q) { return q; })(sb.from("stripe_payments").select("id, created_at, paid_at, kind, description, amount_cents, amount_refunded_cents, status, method, livemode, initiated_by, payer_name, payer_email, stripe_payment_intent_id, stripe_checkout_session_id, failure_message, is_preview"))
       .order("created_at", { ascending: false }).limit(1000).then(function (r) {
         if (r.error) { $("msg").textContent = "Could not load payments."; return; }
         rows = r.data || []; render();
