@@ -56,8 +56,16 @@
  <section id="app" hidden>
   <h1 id="hello">Welcome</h1>
   <div id="leases"></div>
-  <div class="card"><h2>Rent and balance</h2>
-   <p>Online balance and payments are coming soon. For now, pay at the office or call <a href="tel:+19857810149">(985) 781-0149</a> with questions about your balance.</p>
+  <div class="card" id="paycard"><h2>Pay rent online</h2>
+   <p class="hint">You will go to Stripe's secure page to pay by card or by bank account (ACH). We never see or store your card or bank number. Bank payments can take a few business days to clear. Your balance is not shown here yet. For balance questions call <a href="tel:+19857810149">(985) 781-0149</a>.</p>
+   <div id="payform" hidden>
+    <div class="field"><label for="pay-amt">Amount to pay ($)</label><input type="text" id="pay-amt" inputmode="decimal" maxlength="10" autocomplete="off"></div>
+    <div class="err" id="payerr" hidden></div>
+    <button type="button" class="btn btn-primary" id="paybtn">Pay rent</button>
+   </div>
+   <div class="msg" id="paymsg" aria-live="polite"></div>
+   <h3>Your online payments</h3>
+   <ul id="mypay" class="history"><li>Loading...</li></ul>
   </div>
   <form id="repairform" class="card" novalidate>
    <h2>Request a repair</h2>

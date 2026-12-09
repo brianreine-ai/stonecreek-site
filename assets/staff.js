@@ -405,7 +405,7 @@
 
   // ---------- application review ----------
   var SCREEN = [["not_sent", "Not sent yet"], ["invited", "Sent to applicant (outside screening site)"], ["completed", "Screening done"], ["not_needed", "Not needed"]];
-  var FEE = [["unpaid", "Not paid"], ["paid_office", "Paid at office"], ["waived", "Waived"]];
+  var FEE = [["unpaid", "Not paid"], ["paid_office", "Paid at office"], ["paid_online", "Paid online"], ["waived", "Waived"]];
   function selectOf(id, opts, val) { var s = el("select"); s.id = id; opts.forEach(function (o) { var x = el("option", null, o[1]); x.value = o[0]; s.appendChild(x); }); s.value = val == null ? "" : val; return s; }
   function fieldOf(lbl, inp, hint) { var f = el("div", "field"); var l = el("label", null, lbl); l.htmlFor = inp.id; f.appendChild(l); f.appendChild(inp); if (hint) f.appendChild(el("span", "hint", hint)); return f; }
   function reviewCard(row) {

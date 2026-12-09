@@ -80,6 +80,39 @@
     });
   }
 
+  // ---- online rent payment (Stripe Checkout, test mode). The server picks the lease and checks the login; we only send an amount. ----
+  var PAYST = { pending: "Not finished", processing: "Processing (bank payment)", succeeded: "Paid", failed: "Failed", expired: "Expired", refunded: "Refunded", partially_refunded: "Partly refunded" };
+  function usd(c) { return "$" + (c / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  function loadPayments() {
+    sb.from("stripe_payments").select("id, created_at, kind, description, amount_cents, status, method, paid_at").neq("status", "expired").order("created_at", { ascending: false }).limit(20).then(function (r) {
+      var ul = $("mypay"); ul.textContent = "";
+      (r.data || []).forEach(function (p) {
+        var li = el("li"); li.appendChild(el("strong", null, usd(p.amount_cents) + "  ·  " + (PAYST[p.status] || p.status)));
+        li.appendChild(el("div", "hint", (p.description || "Payment") + "  ·  " + when(p.paid_at || p.created_at) + " CT" + (p.method === "us_bank_account" ? "  ·  Bank" : p.method === "card" ? "  ·  Card" : "")));
+        ul.appendChild(li);
+      });
+      if (!(r.data || []).length) ul.appendChild(el("li", null, "No online payments yet."));
+    });
+  }
+  $("paybtn").addEventListener("click", function () {
+    err("payerr"); $("paymsg").textContent = "";
+    var amt = Number($("pay-amt").value.replace(/[$,\s]/g, ""));
+    if (!isFinite(amt) || amt < 1 || amt > 10000) { err("payerr", "Type an amount between $1 and $10,000."); return; }
+    $("paybtn").disabled = true;
+    sb.auth.getSession().then(function (r) {
+      var sess = r.data && r.data.session;
+      if (!sess) { location.reload(); return; }
+      return fetch(C.FUNCTIONS_URL.replace(/\/$/, "") + "/create-checkout", {
+        method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + sess.access_token, apikey: C.SUPABASE_PUBLISHABLE_KEY },
+        body: JSON.stringify({ kind: "rent", amount: amt })
+      }).then(function (x) { return x.json().catch(function () { return {}; }).then(function (d) { return { ok: x.ok, d: d }; }); })
+        .then(function (x) {
+          if (!x.ok || !x.d.url) { err("payerr", x.d.error || "Could not start the payment. Please call the office."); $("paybtn").disabled = false; return; }
+          location.href = x.d.url;
+        });
+    }).catch(function () { err("payerr", "Could not start the payment. Please call the office."); $("paybtn").disabled = false; });
+  });
+
   function route() {
     sb.auth.getSession().then(function (r) {
       var sess = r.data && r.data.session;
@@ -101,7 +134,10 @@
           c.appendChild(dl); box.appendChild(c);
         });
         if (me.property) { var oc = el("p", "hint", "Office: " + (me.property.address || "") + (me.property.phone ? "  ·  " + me.property.phone : "")); box.appendChild(oc); }
-        show("app"); loadRequests();
+        $("paycard").hidden = !C.ONLINE_PAYMENTS;
+        if (C.ONLINE_PAYMENTS && (me.leases || []).length === 1) { $("payform").hidden = false; $("pay-amt").value = me.leases[0].rent != null ? Number(me.leases[0].rent).toFixed(2) : ""; }
+        else { $("payform").hidden = true; if (C.ONLINE_PAYMENTS) $("paymsg").textContent = "To pay online, please call the office so we can link your lease."; }
+        show("app"); loadRequests(); loadPayments();
       });
     });
   }

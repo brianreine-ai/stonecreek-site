@@ -9,6 +9,9 @@ window.SC_CONFIG = {
   // Cloudflare Turnstile SITE key (public). Cloudflare's always-pass test key for local trials: 1x00000000000000000000AA
   TURNSTILE_SITE_KEY: "0x4AAAAAAGhLOcmxi9gGpiDp",
 
+  // Online payments through Stripe Checkout. TEST MODE ONLY until Brian approves going live (needs live keys + a code change in the Edge Functions).
+  ONLINE_PAYMENTS: true,
+
   OFFICE_PHONE_DISPLAY: "(985) 781-0149",
   OFFICE_PHONE_TEL: "+19857810149",
   OFFICE_EMAIL: "rent@stonecreekapartmentsslidell.com",

@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Payment | Stone Creek Apartments</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#1d4f91">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://dqgvhwyqsyzgwojsnhhd.supabase.co; base-uri 'self'; form-action 'self'">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231d4f91'/%3E%3Cpath d='M16 6 5 16h3v10h16V16h3z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../assets/forms.css">
+</head>
+<body>
+<header>
+ <div class="wrap">
+  <a href="../" aria-label="Stone Creek Apartments home"><img src="../assets/logo.jpg" alt="Stone Creek Apartments logo" width="409" height="152"></a>
+  <a class="btn btn-primary" data-phone href="tel:+19857810149">Call (985) 781-0149</a>
+ </div>
+</header>
+
+<main class="wrap">
+ <section id="ok" hidden>
+  <h1>Thank you. Your payment was submitted.</h1>
+  <div class="box ok">Your payment is being recorded now. This can take a minute. A bank (ACH) payment can take a few business days to clear. Questions? Call <a data-phone href="tel:+19857810149">(985) 781-0149</a>.</div>
+  <p><a class="btn btn-ghost" href="../">Back to home page</a> <a class="btn btn-ghost" href="../tenant/">Resident portal</a></p>
+ </section>
+
+ <section id="cancel" hidden>
+  <h1>Payment not completed</h1>
+  <div class="box warn">You left the payment page, so you were not charged.</div>
+ </section>
+
+ <section id="appfee" hidden>
+  <h2>Pay your application fee</h2>
+  <p class="hint">Type the reference number you got when you applied (like A-12) and the email on your application. You will go to Stripe's secure page. We never see or store your card number.</p>
+  <div class="field"><label for="ref" class="lab">Reference number</label><input type="text" id="ref" maxlength="20" autocomplete="off" placeholder="A-12"></div>
+  <div class="field"><label for="email" class="lab">Email on your application</label><input type="email" id="email" maxlength="200" autocomplete="email"></div>
+  <div id="error" class="err" role="alert" hidden></div>
+  <div class="actions"><button type="button" class="btn btn-primary" id="go">Continue to payment</button></div>
+ </section>
+</main>
+
+<footer>
+ <div class="wrap">
+  <p>Stone Creek Apartments · 400 Joseph St, Slidell, LA 70458 · <a data-phone href="tel:+19857810149">(985) 781-0149</a></p>
+ </div>
+</footer>
+<script src="../assets/config.js"></script>
+<script src="../assets/pay.js"></script>
+</body>
+</html>

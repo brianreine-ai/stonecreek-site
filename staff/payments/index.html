@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Payments | Stone Creek Apartments staff</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#1d4f91">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://dqgvhwyqsyzgwojsnhhd.supabase.co; connect-src 'self' https://dqgvhwyqsyzgwojsnhhd.supabase.co; base-uri 'self'; form-action 'self'">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231d4f91'/%3E%3Cpath d='M16 6 5 16h3v10h16V16h3z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../../assets/forms.css">
+<link rel="stylesheet" href="../../assets/staff.css">
+<link rel="stylesheet" href="../../assets/rentroll.css">
+<link rel="stylesheet" href="../../assets/pms.css">
+</head>
+<body>
+<header>
+ <div class="wrap">
+  <a href="../../" aria-label="Stone Creek Apartments home"><img src="../../assets/logo.jpg" alt="Stone Creek Apartments logo" width="409" height="152"></a>
+  <div class="who" id="who" hidden><span id="whoname"></span> <a class="btn btn-ghost" href="../">Office</a></div>
+ </div>
+</header>
+
+<main class="wrap wide rr-wide">
+ <div id="loading" class="lead">Loading...</div>
+ <section id="needsignin" hidden><h1>Payments</h1><div class="box warn">Please sign in on the <a href="../">staff page</a> first, then come back here.</div></section>
+ <section id="nostaff" hidden><h1>Payments</h1><div class="box warn">This login does not have access to this page.</div></section>
+ <section id="app" hidden>
+  <h1>Payments</h1>
+  <div class="subtabs"><a class="tab" href="../rent-roll/">Rent roll</a><a class="tab" href="../accounting/">Accounting</a></div>
+  <div class="box warn"><strong>TEST MODE.</strong> Online payments run on Stripe's test system. No real money moves. Use test card 4242 4242 4242 4242 (any future date, any 3 digits, any ZIP). Test payments never change a lease balance or QuickBooks.</div>
+
+  <div class="card"><h2>Make a payment link for a resident</h2>
+   <p class="hint">Pick the lease and amount, then copy the link and give it to the resident yourself. This page sends no email or text. The resident pays on Stripe's secure page by card or bank account (ACH).</p>
+   <div class="toolbar">
+    <label for="please" class="lab">Lease</label>
+    <select id="please"><option value="">Choose a unit...</option></select>
+    <label for="pkind" class="lab">For</label>
+    <select id="pkind"><option value="rent">Rent</option><option value="deposit">Security deposit</option><option value="other">Other</option></select>
+    <label for="pamt" class="lab">Amount ($)</label>
+    <input type="text" id="pamt" inputmode="decimal" maxlength="10" autocomplete="off" size="9">
+    <label for="pnote" class="lab">Note</label>
+    <input type="text" id="pnote" maxlength="100" autocomplete="off" placeholder="optional, e.g. January rent">
+    <button type="button" class="btn btn-primary" id="pmake">Make link</button>
+   </div>
+   <div class="err" id="perr" hidden></div>
+   <div id="presult" hidden>
+    <p class="hint">Payment link (works once, expires in 24 hours):</p>
+    <div class="linkbox" id="plink"></div>
+    <p><button type="button" class="btn btn-ghost" id="pcopy">Copy link</button> <a class="btn btn-ghost" id="popen" target="_blank" rel="noopener noreferrer">Open it</a></p>
+   </div>
+  </div>
+
+  <div class="kpis" id="kpis"></div>
+  <div class="toolbar">
+   <label for="q" class="lab">Search</label>
+   <input type="search" id="q" placeholder="Name, email, Stripe id..." autocomplete="off">
+   <label for="fstatus" class="lab">Show</label>
+   <select id="fstatus">
+    <option value="">All</option><option value="succeeded">Paid</option><option value="processing">Processing</option>
+    <option value="pending">Not finished</option><option value="failed">Failed</option><option value="expired">Expired</option><option value="refunded">Refunded</option>
+   </select>
+   <label for="fkind" class="lab">Type</label>
+   <select id="fkind"><option value="">All</option><option value="application_fee">Application fee</option><option value="rent">Rent</option><option value="deposit">Deposit</option><option value="other">Other</option></select>
+   <button type="button" class="btn btn-ghost" id="refresh">Refresh</button>
+   <button type="button" class="btn btn-ghost" id="csv">Download CSV (paid)</button>
+  </div>
+  <div id="msg" class="hint" aria-live="polite"></div>
+  <div class="tablewrap"><table class="rr" id="paytbl"><thead><tr id="payhead"></tr></thead><tbody id="paybody"></tbody></table></div>
+  <p class="hint">Payments are recorded by Stripe's webhook, not by this page. Refunds are made in the Stripe dashboard and show up here automatically. QuickBooks matching is a later step; the CSV is laid out for it.</p>
+ </section>
+</main>
+<footer><div class="wrap wide">Staff area. Resident information is private. Never type Social Security, bank or card numbers anywhere.</div></footer>
+
+<script src="../../assets/config.js"></script>
+<script src="../../assets/vendor/supabase-js-2.120.0.umd.js"></script>
+<script src="../../assets/sc-common.js"></script>
+<script src="../../assets/payments.js"></script>
+</body>
+</html>
