@@ -1,9 +1,9 @@
 // POST /functions/v1/submit-tour  (verify_jwt = false: public "Book a showing" form)
 // Inserts the showing request into tour_requests. The database trigger tour_requests_guard still checks
 // the slot, blocks double-booking, holidays (tour_blackouts), SSN/card-like text and abuse limits.
-// Then emails a short alert to the office (rent@ by default; ALERT_TO_TOURS overrides) when ALERTS_ENABLED=true.
+// Turnstile spam check (same key/secret as applications). Then emails a short alert to rent@ AND brian@ when ALERTS_ENABLED=true; every send is written to alert_log.
 // Never emails or texts the person who booked.
-import { admin, background, corsHeaders, json, looksSensitive, sendAlert, str } from "../_shared/common.ts";
+import { admin, BRIAN_ALERT_COPY, clientIp, corsHeaders, isPreviewRequest, json, looksSensitive, sendAlert, str, verifyTurnstile } from "../_shared/common.ts";
 
 const PLANS = ["Evangeline", "Feliciana", "Vermillion", "Acadianne", "Any 1 bedroom", "Not sure"];
 
@@ -16,6 +16,10 @@ Deno.serve(async (req) => {
   try { b = await req.json(); } catch { return json(req, { error: "Bad request" }, 400); }
   if (b?.website) return json(req, { ok: true }); // bot trap
 
+  if (!(await verifyTurnstile(String(b.turnstile ?? ""), clientIp(req)))) {
+    return json(req, { error: "Please complete the spam check and try again." }, 400);
+  }
+
   const plan = str(b.floor_plan, 40) ?? "Not sure";
   const slot = str(b.slot_start, 40);
   const row = {
@@ -25,6 +29,7 @@ Deno.serve(async (req) => {
     phone: str(b.phone, 30),
     email: str(b.email, 200),
     notes: str(b.notes, 1000),
+    is_preview: isPreviewRequest(req),
   };
   if (!row.slot_start || isNaN(Date.parse(row.slot_start))) return json(req, { error: "Please pick a day and a time.", code: "22023" }, 400);
   if (!row.full_name || !row.phone) return json(req, { error: "Please enter your name and phone number.", code: "22023" }, 400);
@@ -44,7 +49,7 @@ Deno.serve(async (req) => {
   const when = new Date(data.slot_start).toLocaleString("en-US", {
     timeZone: "America/Chicago", weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
   }) + " Central";
-  background(sendAlert(`New showing request ${data.ref}: ${when}`, [
+  await sendAlert("tour", data.ref, `New showing request ${data.ref}: ${when}`, [
     ["Type", "Showing (tour) request"],
     ["Reference", data.ref],
     ["Showing time", when],
@@ -53,6 +58,6 @@ Deno.serve(async (req) => {
     ["Phone", row.phone ?? ""],
     ["Email", row.email ?? "(none)"],
     ["Note", row.notes ? "yes, see staff Showings screen" : "none"],
-  ], Deno.env.get("ALERT_TO_TOURS") ?? Deno.env.get("ALERT_TO") ?? "rent@stonecreekapartmentsslidell.com"));
+  ], [Deno.env.get("ALERT_TO_TOURS") ?? Deno.env.get("ALERT_TO") ?? "rent@stonecreekapartmentsslidell.com", BRIAN_ALERT_COPY], row.is_preview);
   return json(req, { ok: true, reference: data.ref });
 });

@@ -55,3 +55,6 @@ footer a{color:#fff}
  header img{height:60px}
  .actions{flex-direction:row}
 }
+.box.info{background:#eef4fb;border-color:#b9d0ea;border-left:6px solid var(--blue)}
+.box.danger{border-left:6px solid #c0392b;margin-top:26px}
+#emergency-box #after-hours{margin:8px 0 0;padding-top:8px;border-top:1px solid #e3a39e}

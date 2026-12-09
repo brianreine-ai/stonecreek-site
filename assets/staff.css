@@ -96,3 +96,4 @@ nav.tabs .tab{min-height:58px}
 .card,.tablewrap{min-width:0;max-width:100%}
 @media(max-width:600px){.toolbar input[type=search]{min-width:0;flex:1 1 100%}.toolbar select{min-width:0;flex:1 1 40%}}
 .card > div:has(> table.mini){overflow-x:auto;max-width:100%}
+.badge.pv{background:#efe6f7;border-color:#c3a6dd;color:#5b2a86;letter-spacing:.04em}

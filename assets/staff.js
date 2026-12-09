@@ -149,6 +149,7 @@
     });
   }
 
+  function pvq(q) { return window.SCNav ? window.SCNav.pvq(q) : q; }
   function can(kind) { return STATUS[kind].roles.indexOf(state.role) >= 0; }
 
   function setupTabs() {
@@ -174,7 +175,7 @@
   function refreshCounts() {
     [["application", "count-app"], ["maintenance", "count-mnt"]].forEach(function (p) {
       if (!can(p[0])) return;
-      sb.from(STATUS[p[0]].table).select("id", { count: "exact", head: true }).eq("status", "new").then(function (r) {
+      pvq(sb.from(STATUS[p[0]].table).select("id", { count: "exact", head: true }).eq("status", "new")).then(function (r) {
         $(p[1]).textContent = r.error ? "" : (r.count ? r.count + " new" : "0 new");
       });
     });
@@ -198,9 +199,9 @@
     var kind = state.kind, s = STATUS[kind];
     $("listmsg").textContent = "Loading...";
     var cols = kind === "application"
-      ? "id,application_no,created_at,status,full_name,unit_type_pref,move_in_date,phone,email"
-      : "id,ticket_no,created_at,status,urgency,category,unit,reporter_name,phone,description";
-    sb.from(s.table).select(cols).order("created_at", { ascending: false }).limit(300).then(function (r) {
+      ? "id,application_no,created_at,status,full_name,unit_type_pref,move_in_date,phone,email,is_preview"
+      : "id,ticket_no,created_at,status,urgency,category,unit,reporter_name,phone,description,is_preview";
+    pvq(sb.from(s.table).select(cols)).order("created_at", { ascending: false }).limit(300).then(function (r) {
       if (kind !== state.kind) return;
       if (r.error) { $("listmsg").textContent = "Could not load. Try Refresh, or sign in again."; state.rows = []; renderList(); return; }
       state.rows = r.data || [];
@@ -227,12 +228,13 @@
       var top = el("div", "top");
       if (kind === "application") {
         top.appendChild(el("span", "name", "#" + x.application_no + "  " + x.full_name));
-        top.appendChild(badge(x.status, label(kind, x.status)));
+        var rt = el("span"); if (x.is_preview && window.SCNav) { rt.appendChild(window.SCNav.pvBadge()); rt.appendChild(document.createTextNode(" ")); }
+        rt.appendChild(badge(x.status, label(kind, x.status))); top.appendChild(rt);
         b.appendChild(top);
         b.appendChild(el("div", "sub", [x.unit_type_pref, x.move_in_date ? "Move-in " + day(x.move_in_date) : "", "Applied " + when(x.created_at)].filter(Boolean).join("  ·  ")));
       } else {
         top.appendChild(el("span", "name", "#" + x.ticket_no + "  Unit " + x.unit + "  ·  " + (CATEGORY[x.category] || x.category)));
-        var right = el("span"); right.appendChild(badge(x.urgency, URGENCY[x.urgency] || x.urgency)); right.appendChild(document.createTextNode(" ")); right.appendChild(badge(x.status, label(kind, x.status)));
+        var right = el("span"); if (x.is_preview && window.SCNav) { right.appendChild(window.SCNav.pvBadge()); right.appendChild(document.createTextNode(" ")); } right.appendChild(badge(x.urgency, URGENCY[x.urgency] || x.urgency)); right.appendChild(document.createTextNode(" ")); right.appendChild(badge(x.status, label(kind, x.status)));
         top.appendChild(right);
         b.appendChild(top);
         b.appendChild(el("div", "sub", x.reporter_name + "  ·  " + when(x.created_at)));
@@ -283,6 +285,7 @@
     var d = $("detail"); d.textContent = "";
     var wrap = el("div", "detail");
     var h = el("h1", null, kind === "application" ? "Application #" + row.application_no : "Repair request #" + row.ticket_no);
+    if (row.is_preview && window.SCNav) { h.appendChild(document.createTextNode(" ")); h.appendChild(window.SCNav.pvBadge()); }
     wrap.appendChild(h);
     var sub = el("p", "lead", "Submitted " + when(row.created_at)); wrap.appendChild(sub);
 

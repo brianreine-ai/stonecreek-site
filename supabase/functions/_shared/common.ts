@@ -6,7 +6,7 @@
 //     ALERTS_ENABLED   "true" to turn on the staff alert email
 //     ALERT_SMTP_USER  Gmail/Workspace mailbox that sends the alert (e.g. rent@stonecreekapartmentsslidell.com)
 //     ALERT_SMTP_PASS  16-character Google app password for that mailbox
-//     ALERT_TO         where application alerts go (default rent@stonecreekapartmentsslidell.com)
+//     ALERT_TO         where application alerts go (default rent@stonecreekapartmentsslidell.com); tour and application alerts also go to BRIAN_ALERT_COPY
 //     ALERT_TO_MAINTENANCE  where maintenance alerts go (default maintenance@stonecreekapartmentsslidell.com, a Google Group)
 //     ALERT_TO_TOURS   where showing (tour) alerts go (default ALERT_TO, then rent@stonecreekapartmentsslidell.com)
 //   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY  (provided by Supabase automatically)
@@ -116,28 +116,55 @@ export function alertsEnabled(): boolean {
     !!Deno.env.get("ALERT_SMTP_USER") && !!Deno.env.get("ALERT_SMTP_PASS");
 }
 
+export const BRIAN_ALERT_COPY = "brian@stonecreekapartmentsslidell.com";
+
+// True when the request comes from the preview site (brianreine-ai.github.io), decided server-side from the Origin header.
+export function isPreviewRequest(req: Request): boolean {
+  const o = req.headers.get("origin") ?? "";
+  return o !== "" && !o.includes("stonecreekapartmentsslidell.com");
+}
+
+// Sends one alert email and writes one alert_log row per recipient (status sent / failed / skipped, with the error).
+// Awaited by the caller (not fire-and-forget) so the result is always recorded. Never throws: an alert problem must not fail a submission.
 export async function sendAlert(
+  kind: "tour" | "application" | "maintenance",
+  ref: string,
   subject: string,
   fields: [string, string][],
-  to?: string,
-): Promise<void> {
-  if (!alertsEnabled()) return;
-  try {
-    const { SMTPClient } = await import("https://deno.land/x/denomailer@1.6.0/mod.ts");
-    const user = Deno.env.get("ALERT_SMTP_USER")!;
-    const recipient = to || Deno.env.get("ALERT_TO") || "rent@stonecreekapartmentsslidell.com";
-    const when = new Date().toLocaleString("en-US", { timeZone: "America/Chicago", dateStyle: "medium", timeStyle: "short" }) + " Central";
-    const body = fields.map(([k, v]) => `${k}: ${oneLine(v)}`).join("\n") +
-      `\nReceived: ${when}\n\nSee the staff screen for details.\n`;
-    const client = new SMTPClient({
-      connection: { hostname: "smtp.gmail.com", port: 465, tls: true, auth: { username: user, password: Deno.env.get("ALERT_SMTP_PASS")! } },
-    });
-    await client.send({ from: `Stone Creek Alerts <${user}>`, to: recipient, subject: oneLine(subject), content: body });
-    await client.close();
-    console.log("alert email sent", oneLine(subject).slice(0, 60));
-  } catch (e) {
-    console.error("alert email failed", e instanceof Error ? e.message : "unknown");
+  to: string | string[],
+  preview = false,
+): Promise<boolean> {
+  const rcpts = [...new Set((Array.isArray(to) ? to : [to]).map((x) => x.trim().toLowerCase()).filter(Boolean))];
+  let status: "sent" | "failed" | "skipped" = "sent";
+  let error: string | null = null;
+  if (!alertsEnabled()) {
+    status = "skipped"; error = "alerts disabled (ALERTS_ENABLED not true or SMTP secrets missing)";
+  } else {
+    try {
+      const { SMTPClient } = await import("https://deno.land/x/denomailer@1.6.0/mod.ts");
+      const user = Deno.env.get("ALERT_SMTP_USER")!;
+      const when = new Date().toLocaleString("en-US", { timeZone: "America/Chicago", dateStyle: "medium", timeStyle: "short" }) + " Central";
+      const body = (preview ? "PREVIEW SITE submission (not a real inquiry)\n" : "") +
+        fields.map(([k, v]) => `${k}: ${oneLine(v)}`).join("\n") +
+        `\nReceived: ${when}\n\nSee the staff screen for details.\n`;
+      const client = new SMTPClient({
+        connection: { hostname: "smtp.gmail.com", port: 465, tls: true, auth: { username: user, password: Deno.env.get("ALERT_SMTP_PASS")! } },
+      });
+      const send = client.send({ from: `Stone Creek Alerts <${user}>`, to: rcpts, subject: (preview ? "[PREVIEW] " : "") + oneLine(subject), content: body });
+      const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error("SMTP timeout after 15s")), 15000));
+      await Promise.race([send, timeout]);
+      try { await client.close(); } catch { /* ignore */ }
+    } catch (e) {
+      status = "failed"; error = (e instanceof Error ? e.message : "unknown").slice(0, 300);
+    }
   }
+  console.log(`alert ${status} ${kind} ${ref} to=${rcpts.join(",")}${error ? " error=" + error : ""}`);
+  try {
+    await admin().from("alert_log").insert(rcpts.map((r) => ({ kind, ref, to_addr: r, status, error, is_preview: preview })));
+  } catch (e) {
+    console.error("alert_log insert failed", e instanceof Error ? e.message : "unknown");
+  }
+  return status === "sent";
 }
 
 // Run in the background after the response when the platform allows it.

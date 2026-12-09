@@ -1,7 +1,7 @@
 // POST /functions/v1/submit-maintenance  (verify_jwt = false: public form, protected by Turnstile + rate limit)
 // Sends a short staff alert email only when ALERTS_ENABLED=true (see _shared/common.ts). Never emails or texts the tenant.
 // Returns one-time signed upload URLs for up to 4 photos; the browser uploads each JPEG straight to private storage.
-import { admin, background, clientIp, corsHeaders, json, looksSensitive, rateLimitOk, sendAlert, sha256Hex, str, verifyTurnstile } from "../_shared/common.ts";
+import { admin, clientIp, corsHeaders, isPreviewRequest, json, looksSensitive, rateLimitOk, sendAlert, sha256Hex, str, verifyTurnstile } from "../_shared/common.ts";
 
 const CATEGORIES = ["plumbing", "electrical", "heating_cooling", "appliance", "doors_locks_windows",
   "pests", "walls_floors_ceilings", "smoke_detector", "washer_dryer", "other"];
@@ -42,6 +42,7 @@ Deno.serve(async (req) => {
     permission_to_enter: b.permission_to_enter === "call_first" ? "call_first" : "yes",
     pets_in_unit: b.pets_in_unit === true,
     ip_hash: ipHash,
+    is_preview: isPreviewRequest(req),
   };
   if (!row.category || !row.unit || !row.reporter_name || !row.phone || !row.description || row.description.length < 5) {
     return json(req, { error: "Please fill in unit, name, phone, problem type and a short description." }, 400);
@@ -68,7 +69,7 @@ Deno.serve(async (req) => {
   }
   if (paths.length) await db.from("maintenance_requests").update({ photo_paths: paths }).eq("id", data.id);
 
-  background(sendAlert(`${row.urgency === "routine" ? "New" : row.urgency.toUpperCase()} maintenance request M-${data.ticket_no}`, [
+  await sendAlert("maintenance", `M-${data.ticket_no}`, `${row.urgency === "routine" ? "New" : row.urgency.toUpperCase()} maintenance request M-${data.ticket_no}`, [
     ["Type", "Maintenance request"],
     ["Reference", `M-${data.ticket_no}`],
     ["Urgency", row.urgency],
@@ -76,6 +77,6 @@ Deno.serve(async (req) => {
     ["Unit", row.unit ?? ""],
     ["Name", row.reporter_name ?? ""],
     ["Photos", String(paths.length)],
-  ], Deno.env.get("ALERT_TO_MAINTENANCE") ?? "maintenance@stonecreekapartmentsslidell.com"));
+  ], Deno.env.get("ALERT_TO_MAINTENANCE") ?? "maintenance@stonecreekapartmentsslidell.com", row.is_preview);
   return json(req, { ok: true, reference: `M-${data.ticket_no}`, uploads });
 });

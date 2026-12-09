@@ -9,7 +9,7 @@
   function future(x) { return new Date(x.slot_start).getTime() > Date.now() - 30 * 60000; }
   function load() {
     $("listmsg").textContent = "Loading...";
-    return sb.from("tour_requests").select("id,ref,floor_plan,slot_start,slot_minutes,full_name,phone,email,notes,status,staff_note,handled_by_name,handled_at,created_at")
+    return (window.SCNav ? window.SCNav.pvq : function (q) { return q; })(sb.from("tour_requests").select("id,ref,floor_plan,slot_start,slot_minutes,full_name,phone,email,notes,status,staff_note,handled_by_name,handled_at,created_at,is_preview"))
       .order("slot_start", { ascending: true }).limit(1000).then(function (r) {
         if (r.error) { $("listmsg").textContent = "Could not load showings. Try Refresh, or sign in again."; return; }
         st.rows = r.data || []; render(); route();
@@ -40,7 +40,7 @@
     rows.forEach(function (x) {
       var li = el("li"), b = el("button", "item"); b.type = "button"; b.setAttribute("data-ref", x.ref);
       var top = el("div", "top"); top.appendChild(el("span", "name", slot(x) + "  ·  " + x.full_name));
-      top.appendChild(badge(x.status, STATUS[x.status] || x.status)); b.appendChild(top);
+      if (x.is_preview && window.SCNav) top.appendChild(window.SCNav.pvBadge()); top.appendChild(badge(x.status, STATUS[x.status] || x.status)); b.appendChild(top);
       b.appendChild(el("div", "sub", [x.ref, x.floor_plan, x.phone, x.email].filter(Boolean).join("  ·  ")));
       b.addEventListener("click", function () { location.hash = "t=" + x.id; });
       li.appendChild(b); ul.appendChild(li);
@@ -57,7 +57,7 @@
   function detail(x) {
     $("listview").hidden = true; $("detailview").hidden = false;
     var d = $("detail"); d.textContent = "";
-    d.appendChild(el("h1", null, "Showing " + x.ref));
+    var h1 = el("h1", null, "Showing " + x.ref); if (x.is_preview && window.SCNav) { h1.appendChild(document.createTextNode(" ")); h1.appendChild(window.SCNav.pvBadge()); } d.appendChild(h1);
     var card = el("div", "card"), dl = el("dl", "facts");
     S.fact(dl, "When", slot(x) + " (" + x.slot_minutes + " min)"); S.fact(dl, "Status", STATUS[x.status]); S.fact(dl, "Name", x.full_name);
     S.fact(dl, "Phone", x.phone); S.fact(dl, "Email", x.email); S.fact(dl, "Floor plan", x.floor_plan); S.fact(dl, "Their note", x.notes);
