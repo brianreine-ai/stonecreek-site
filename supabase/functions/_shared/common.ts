@@ -134,6 +134,7 @@ export async function sendAlert(
     });
     await client.send({ from: `Stone Creek Alerts <${user}>`, to: recipient, subject: oneLine(subject), content: body });
     await client.close();
+    console.log("alert email sent", oneLine(subject).slice(0, 60));
   } catch (e) {
     console.error("alert email failed", e instanceof Error ? e.message : "unknown");
   }
