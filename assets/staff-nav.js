@@ -16,6 +16,14 @@
     { id: "tab-rr", label: "Rent roll", href: "rent-roll/", roles: ["admin", "manager", "finance"] },
     { id: "tab-acct", label: "Accounting", href: "accounting/", roles: ["admin", "manager", "finance"] }
   ];
+  // ---------- preview/test records ----------
+  // Rows made on the preview site (is_preview = true, set by the server from the request origin) are hidden on the live site
+  // unless "Show preview/test records" is on. On the preview/local sites they show by default.
+  var LIVE = /(^|\.)stonecreekapartmentsslidell\.com$/.test(location.hostname);
+  function showPv() { var v = null; try { v = localStorage.getItem("sc_show_preview"); } catch (e) { /* ignore */ } return v == null ? !LIVE : v === "1"; }
+  function setPv(on) { try { localStorage.setItem("sc_show_preview", on ? "1" : "0"); } catch (e) { /* ignore */ } }
+  function pvq(q) { return showPv() ? q : q.eq("is_preview", false); }
+  function pvBadge() { var b = el("span", "badge pv", "PREVIEW"); b.title = "Made on the preview site, not a real request"; return b; }
   function el(t, c, x) { var e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; }
 
   // ---------- section tiles ----------
@@ -53,6 +61,11 @@
     // Existing buttons on /staff/ (staff.js wires them); links on sub-pages.
     var pw = document.getElementById("open-password");
     if (pw) { pw.className = ""; add(pw); } else { var a = el("a", null, "Change password"); a.href = STAFF + "#password"; add(a); }
+    var pvb = el("button", null, ""); pvb.type = "button"; pvb.id = "toggle-preview";
+    function pvLabel() { pvb.textContent = "Preview/test records: " + (showPv() ? "shown" : "hidden"); pvb.setAttribute("aria-pressed", String(showPv())); }
+    pvLabel();
+    pvb.addEventListener("click", function () { setPv(!showPv()); location.reload(); });
+    add(pvb);
     var so = document.getElementById("signout");
     if (so) { so.className = ""; add(so); }
     else {
@@ -86,7 +99,7 @@
     if (onIndex || !(window.SC && SC.sb)) return; // staff.js fills counts on /staff/
     SECTIONS.forEach(function (s) {
       if (!s.table || s.roles.indexOf(role) < 0) return;
-      SC.sb.from(s.table).select("id", { count: "exact", head: true }).eq("status", "new").then(function (r) {
+      pvq(SC.sb.from(s.table).select("id", { count: "exact", head: true }).eq("status", "new")).then(function (r) {
         var c = document.getElementById(s.count); if (c) c.textContent = r.error ? "" : (r.count ? r.count + " new" : "0 new");
       });
     });
@@ -100,5 +113,5 @@
 
   function init() { buildNav(); buildMenu(); iconRefresh(); }
   init(); // this script sits at the end of <body>, so the header and #staffnav already exist
-  window.SCNav = { applyRole: applyRole, sections: SECTIONS };
+  window.SCNav = { applyRole: applyRole, sections: SECTIONS, pvq: pvq, pvBadge: pvBadge, showPv: showPv };
 })();

@@ -57,11 +57,13 @@
     if (phone.replace(/\D/g, "").length < 10) return err("Please enter a 10-digit phone number.");
     if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return err("Please check your email address.");
     if (/\b\d{3}-?\d{2}-?\d{4}\b/.test(notes + " " + name) || /\b(?:\d[ -]?){13,19}\b/.test(notes)) return err("Please do not include Social Security or card numbers.");
+    if (!tsToken) return err("Please complete the spam check below, then try again.");
     var btn = $("#submit"); btn.disabled = true; btn.textContent = "Sending…"; $("#msg").textContent = "";
     var body = { floor_plan: $("#floor_plan").value, slot_start: st.slot, full_name: name, phone: phone, email: email || null, notes: notes || null };
     var FN = (C.FUNCTIONS_URL || "").replace(/\/$/, "") + "/submit-tour";
-    fetch(FN, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(Object.assign({ website: $("#website").value }, body)) })
+    fetch(FN, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(Object.assign({ website: $("#website").value, turnstile: tsToken }, body)) })
       .then(function (r) {
+        tsToken = ""; if (window.turnstile) try { window.turnstile.reset(); } catch (e) {}
         if (r.ok) {
           var when = fmt(st.slot, { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
           var d = $("#done"); d.textContent = "";
@@ -77,7 +79,17 @@
           err(j.code === "22023" && (j.error || j.message) ? (j.error || j.message) : "Something went wrong. Please call the office.");
         });
       })
-      .catch(function () { btn.disabled = false; btn.textContent = "Request this showing"; err("Could not reach the booking system. Please call the office."); });
+      .catch(function () { tsToken = ""; if (window.turnstile) try { window.turnstile.reset(); } catch (e) {} btn.disabled = false; btn.textContent = "Request this showing"; err("Could not reach the booking system. Please call the office."); });
   });
   loadSlots();
+  // Spam check (Cloudflare Turnstile, same site key as the application and repair forms)
+  var tsToken = "";
+  if (C.TURNSTILE_SITE_KEY) {
+    window.__scTsLoaded = function () {
+      window.turnstile.render("#turnstile", { sitekey: C.TURNSTILE_SITE_KEY, callback: function (t) { tsToken = t; }, "expired-callback": function () { tsToken = ""; }, "error-callback": function () { tsToken = ""; } });
+    };
+    var ts = document.createElement("script");
+    ts.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=__scTsLoaded";
+    ts.async = true; ts.defer = true; document.head.appendChild(ts);
+  }
 })();
