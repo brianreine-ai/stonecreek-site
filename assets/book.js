@@ -1,5 +1,6 @@
-// Public "Book a showing" flow. Reads open slots via RPC tour_open_slots and inserts into tour_requests
-// (anon may INSERT only; the database checks the slot, blocks double-booking and SSN-like text). Sends no email or text.
+// Public "Book a showing" flow. Reads open slots via RPC tour_open_slots (holidays in tour_blackouts are left out)
+// and sends the request to the submit-tour Edge Function, which saves it (the database checks the slot, blocks
+// double-booking and SSN-like text) and emails the leasing office. Never emails or texts the visitor.
 (function () {
   "use strict";
   var C = window.SC_CONFIG || {};
@@ -58,7 +59,8 @@
     if (/\b\d{3}-?\d{2}-?\d{4}\b/.test(notes + " " + name) || /\b(?:\d[ -]?){13,19}\b/.test(notes)) return err("Please do not include Social Security or card numbers.");
     var btn = $("#submit"); btn.disabled = true; btn.textContent = "Sending…"; $("#msg").textContent = "";
     var body = { floor_plan: $("#floor_plan").value, slot_start: st.slot, full_name: name, phone: phone, email: email || null, notes: notes || null };
-    fetch(API + "/tour_requests", { method: "POST", headers: Object.assign({ Prefer: "return=minimal" }, H), body: JSON.stringify(body) })
+    var FN = (C.FUNCTIONS_URL || "").replace(/\/$/, "") + "/submit-tour";
+    fetch(FN, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(Object.assign({ website: $("#website").value }, body)) })
       .then(function (r) {
         if (r.ok) {
           var when = fmt(st.slot, { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -72,7 +74,7 @@
         return r.json().catch(function () { return {}; }).then(function (j) {
           btn.disabled = false; btn.textContent = "Request this showing";
           if (j.code === "23505") { err("Sorry, that time was just taken. Please pick another."); st.slot = null; loadSlots(); return; }
-          err(j.code === "22023" && j.message ? j.message : "Something went wrong. Please call the office.");
+          err(j.code === "22023" && (j.error || j.message) ? (j.error || j.message) : "Something went wrong. Please call the office.");
         });
       })
       .catch(function () { btn.disabled = false; btn.textContent = "Request this showing"; err("Could not reach the booking system. Please call the office."); });

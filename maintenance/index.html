@@ -6,7 +6,9 @@
 <meta name="robots" content="noindex">
 <title>Maintenance Request | Stone Creek Apartments, Slidell, LA</title>
 <meta name="theme-color" content="#1d4f91">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231d4f91'/%3E%3Cpath d='M16 6 5 16h3v10h16V16h3z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="icon" href="../favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="../assets/favicon-32.png">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
 <link rel="stylesheet" href="../assets/forms.css">
 </head>
 <body>
@@ -25,7 +27,9 @@
 
  <div class="box danger">
   <strong>Emergency?</strong> For fire, a gas smell, or anyone in danger, call 911 first.
-  <span id="after-hours">For other urgent problems, call the office at <a data-phone href="tel:+19857810149">(985) 781-0149</a> during office hours. A form cannot reach us fast enough in an emergency.</span>
+  <span>For other urgent problems, call the office at <a data-phone href="tel:+19857810149">(985) 781-0149</a> during office hours. A form cannot reach us fast enough in an emergency.</span>
+  <!-- PLACEHOLDER: after-hours emergency number. Stays hidden until EMERGENCY_PHONE_DISPLAY and EMERGENCY_PHONE_TEL are set in assets/config.js. -->
+  <span id="after-hours" hidden></span>
  </div>
 
  <div id="done" class="box ok" hidden></div>
@@ -114,7 +118,8 @@
 
   // PENDING (Brian): after-hours emergency number. Hidden until set in assets/config.js
   if(C.EMERGENCY_PHONE_DISPLAY){
-    $('#after-hours').innerHTML='For after-hours emergencies such as active flooding or no heat in cold weather, call <a href="tel:'+S.esc(C.EMERGENCY_PHONE_TEL)+'">'+S.esc(C.EMERGENCY_PHONE_DISPLAY)+'</a>. A form cannot reach us fast enough in an emergency.';
+    var ah=$('#after-hours');ah.hidden=false;
+    ah.innerHTML='<br><strong>After hours:</strong> for emergencies such as active flooding or no heat in cold weather, call <a href="tel:'+S.esc(C.EMERGENCY_PHONE_TEL||C.EMERGENCY_PHONE_DISPLAY)+'">'+S.esc(C.EMERGENCY_PHONE_DISPLAY)+'</a>.';
   }
   S.loadTurnstile();
 
