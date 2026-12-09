@@ -12,8 +12,10 @@
     { id: "tab-app", label: "Applications", kind: "application", hash: "#applications", count: "count-app", roles: ["admin", "manager"], table: "applications" },
     { id: "tab-mnt", label: "Repair requests", kind: "maintenance", hash: "#repairs", count: "count-mnt", roles: ["admin", "manager", "maintenance"], table: "maintenance_requests" },
     { id: "tab-tours", label: "Showings", href: "tours/", roles: ["admin", "manager"] },
+    { id: "tab-leases", label: "Lease signing", href: "leases/", roles: ["admin", "manager"] },
     { id: "tab-wo", label: "Work orders", href: "work-orders/", roles: ["admin", "manager", "maintenance", "finance"] },
     { id: "tab-rr", label: "Rent roll", href: "rent-roll/", roles: ["admin", "manager", "finance"] },
+    { id: "tab-pay", label: "Payments", href: "payments/", roles: ["admin", "manager", "finance"] },
     { id: "tab-acct", label: "Accounting", href: "accounting/", roles: ["admin", "manager", "finance"] }
   ];
   function el(t, c, x) { var e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; }

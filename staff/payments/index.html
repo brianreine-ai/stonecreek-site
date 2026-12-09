@@ -28,8 +28,8 @@
  <section id="needsignin" hidden><h1>Payments</h1><div class="box warn">Please sign in on the <a href="../">staff page</a> first, then come back here.</div></section>
  <section id="nostaff" hidden><h1>Payments</h1><div class="box warn">This login does not have access to this page.</div></section>
  <section id="app" hidden>
+  <nav id="staffnav"></nav>
   <h1>Payments</h1>
-  <div class="subtabs"><a class="tab" href="../rent-roll/">Rent roll</a><a class="tab" href="../leases/">Lease signing</a><a class="tab" href="../accounting/">Accounting</a></div>
   <div class="box warn"><strong>TEST MODE.</strong> Online payments run on Stripe's test system. No real money moves. Use test card 4242 4242 4242 4242 (any future date, any 3 digits, any ZIP). Test payments never change a lease balance or QuickBooks.</div>
 
   <div class="card"><h2>Make a payment link for a resident</h2>
@@ -77,6 +77,7 @@
 <script src="../../assets/config.js"></script>
 <script src="../../assets/vendor/supabase-js-2.120.0.umd.js"></script>
 <script src="../../assets/sc-common.js"></script>
+<script src="../../assets/staff-nav.js"></script>
 <script src="../../assets/payments.js"></script>
 </body>
 </html>
