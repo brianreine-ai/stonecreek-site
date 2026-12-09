@@ -1,0 +1,104 @@
+// Shared staff header + section nav for every /staff/ page (same tiles, same menu everywhere).
+// Load after sc-common.js (sub-pages) or before staff.js (/staff/). Builds DOM with textContent only.
+// Visibility by role is cosmetic; row level security in the database is what protects the data.
+(function () {
+  "use strict";
+  var me = document.currentScript && document.currentScript.src;
+  var STAFF = me ? new URL("../staff/", me).href : "/staff/";
+  var here = location.href.split("#")[0].split("?")[0];
+  var onIndex = here === STAFF || here === STAFF + "index.html";
+  // One list for every page. kind = tab handled by staff.js on /staff/ itself.
+  var SECTIONS = [
+    { id: "tab-app", label: "Applications", kind: "application", hash: "#applications", count: "count-app", roles: ["admin", "manager"], table: "applications" },
+    { id: "tab-mnt", label: "Repair requests", kind: "maintenance", hash: "#repairs", count: "count-mnt", roles: ["admin", "manager", "maintenance"], table: "maintenance_requests" },
+    { id: "tab-tours", label: "Showings", href: "tours/", roles: ["admin", "manager"] },
+    { id: "tab-wo", label: "Work orders", href: "work-orders/", roles: ["admin", "manager", "maintenance", "finance"] },
+    { id: "tab-rr", label: "Rent roll", href: "rent-roll/", roles: ["admin", "manager", "finance"] },
+    { id: "tab-acct", label: "Accounting", href: "accounting/", roles: ["admin", "manager", "finance"] }
+  ];
+  function el(t, c, x) { var e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; }
+
+  // ---------- section tiles ----------
+  function buildNav() {
+    var nav = document.getElementById("staffnav");
+    if (!nav) return;
+    nav.textContent = ""; nav.className = "tabs"; nav.setAttribute("aria-label", "Staff sections");
+    SECTIONS.forEach(function (s) {
+      var t;
+      if (s.kind && onIndex) { t = el("button", "tab"); t.type = "button"; t.setAttribute("data-kind", s.kind); }
+      else {
+        t = el("a", "tab"); t.href = s.kind ? STAFF + s.hash : STAFF + s.href;
+        if (!s.kind && here.indexOf(STAFF + s.href) === 0) t.setAttribute("aria-current", "page");
+      }
+      t.id = s.id; t.hidden = true;
+      t.appendChild(el("span", "tab-label", s.label));
+      if (s.count) { var c = el("span", "count"); c.id = s.count; t.appendChild(c); }
+      nav.appendChild(t);
+    });
+  }
+
+  // ---------- header: name + small menu ----------
+  function buildMenu() {
+    var who = document.getElementById("who");
+    if (!who || who.getAttribute("data-menu")) return;
+    who.setAttribute("data-menu", "1");
+    var name = document.getElementById("whoname");
+    var wrap = el("div", "acct");
+    var btn = el("button", "kebab"); btn.type = "button";
+    btn.setAttribute("aria-label", "Account menu"); btn.setAttribute("aria-haspopup", "true"); btn.setAttribute("aria-expanded", "false");
+    btn.appendChild(el("span", null, "\u22EE")); btn.firstChild.setAttribute("aria-hidden", "true");
+    var menu = el("div", "acct-menu"); menu.hidden = true; menu.setAttribute("role", "menu");
+    function add(node) { node.setAttribute("role", "menuitem"); node.classList.add("acct-item"); menu.appendChild(node); }
+    if (!onIndex) { var off = el("a", null, "Office home"); off.href = STAFF; add(off); }
+    // Existing buttons on /staff/ (staff.js wires them); links on sub-pages.
+    var pw = document.getElementById("open-password");
+    if (pw) { pw.className = ""; add(pw); } else { var a = el("a", null, "Change password"); a.href = STAFF + "#password"; add(a); }
+    var so = document.getElementById("signout");
+    if (so) { so.className = ""; add(so); }
+    else {
+      so = el("button", null, "Sign out"); so.type = "button";
+      so.addEventListener("click", function () { if (window.SC && SC.sb) SC.sb.auth.signOut().then(function () { location.href = STAFF; }); else location.href = STAFF; });
+      add(so);
+    }
+    // drop the old inline "Office" button on sub-pages
+    [].slice.call(who.querySelectorAll("a.btn")).forEach(function (x) { x.remove(); });
+    who.textContent = "";
+    if (name) { name.className = "whoname"; who.appendChild(name); }
+    wrap.appendChild(btn); wrap.appendChild(menu); who.appendChild(wrap);
+    function close() { menu.hidden = true; btn.setAttribute("aria-expanded", "false"); }
+    btn.addEventListener("click", function (e) { e.stopPropagation(); var open = menu.hidden; menu.hidden = !open; btn.setAttribute("aria-expanded", String(open)); if (open) { var f = menu.querySelector(".acct-item:not([hidden])"); if (f) f.focus(); } });
+    menu.addEventListener("click", function () { close(); });
+    document.addEventListener("click", function (e) { if (!wrap.contains(e.target)) close(); });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !menu.hidden) { close(); btn.focus(); } });
+  }
+
+  // ---------- toolbar: Refresh as a small icon button ----------
+  function iconRefresh() {
+    [].slice.call(document.querySelectorAll(".toolbar #refresh, .toolbar [data-refresh]")).forEach(function (b) {
+      b.className = "icon-btn"; b.setAttribute("aria-label", "Refresh"); b.title = "Refresh"; b.textContent = "";
+      var s = el("span", null, "\u21BB"); s.setAttribute("aria-hidden", "true"); b.appendChild(s);
+    });
+  }
+
+  // ---------- role: show the tiles this role can use (+ "new" counts on sub-pages) ----------
+  function applyRole(role) {
+    SECTIONS.forEach(function (s) { var t = document.getElementById(s.id); if (t) t.hidden = s.roles.indexOf(role) < 0; });
+    if (onIndex || !(window.SC && SC.sb)) return; // staff.js fills counts on /staff/
+    SECTIONS.forEach(function (s) {
+      if (!s.table || s.roles.indexOf(role) < 0) return;
+      SC.sb.from(s.table).select("id", { count: "exact", head: true }).eq("status", "new").then(function (r) {
+        var c = document.getElementById(s.count); if (c) c.textContent = r.error ? "" : (r.count ? r.count + " new" : "0 new");
+      });
+    });
+  }
+  // Sub-pages: hook the shared gate so tiles follow the signed-in role.
+  if (window.SC && typeof SC.gate === "function" && !SC.gate.__nav) {
+    var g = SC.gate;
+    SC.gate = function (allowed) { return g(allowed).then(function (me) { if (me) applyRole(me.role); return me; }); };
+    SC.gate.__nav = true;
+  }
+
+  function init() { buildNav(); buildMenu(); iconRefresh(); }
+  init(); // this script sits at the end of <body>, so the header and #staffnav already exist
+  window.SCNav = { applyRole: applyRole, sections: SECTIONS };
+})();

@@ -37,14 +37,11 @@
  </section>
 
  <section id="app" hidden>
+  <nav id="staffnav"></nav>
   <h1>Rent roll</h1>
   <div class="subtabs" role="tablist">
    <button type="button" role="tab" class="tab" id="view-units" aria-selected="true">Units</button>
    <button type="button" role="tab" class="tab" id="view-issues" aria-selected="false">Issues to verify <span class="count" id="count-issues"></span></button>
-   <a class="tab" href="../work-orders/">Work orders</a>
-   <a class="tab" href="../leases/">Lease signing</a>
-   <a class="tab" href="../accounting/">Accounting</a>
-   <a class="tab" href="../payments/">Payments</a>
   </div>
   <div id="unitsview">
   <div class="kpis" id="kpis"></div>
@@ -99,6 +96,7 @@
 <script src="../../assets/config.js"></script>
 <script src="../../assets/vendor/supabase-js-2.120.0.umd.js"></script>
 <script src="../../assets/sc-common.js"></script>
+<script src="../../assets/staff-nav.js"></script>
 <script src="../../assets/unitdetail.js"></script>
 <script src="../../assets/rentroll.js"></script>
 </body>
