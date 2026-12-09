@@ -28,9 +28,9 @@
  <div class="box danger">
   <strong>Emergency?</strong> For fire, a gas smell, or anyone in danger, call 911 first.
   <span>For other urgent problems, call the office at <a data-phone href="tel:+19857810149">(985) 781-0149</a> during office hours. A form cannot reach us fast enough in an emergency.</span>
-  <!-- PLACEHOLDER: after-hours emergency number. Stays hidden until EMERGENCY_PHONE_DISPLAY and EMERGENCY_PHONE_TEL are set in assets/config.js. -->
-  <span id="after-hours" hidden></span>
  </div>
+ <!-- After-hours emergency line. Wording and number live in assets/config.js (EMERGENCY_TEXT / EMERGENCY_PHONE_*). -->
+ <p id="after-hours" class="box danger" hidden></p>
 
  <div id="done" class="box ok" hidden></div>
 
@@ -116,10 +116,11 @@
 (function(){
   var S=window.SC,C=S.C,$=S.$;
 
-  // PENDING (Brian): after-hours emergency number. Hidden until set in assets/config.js
+  // After-hours emergency line from assets/config.js (hidden if EMERGENCY_PHONE_DISPLAY is "").
   if(C.EMERGENCY_PHONE_DISPLAY){
-    var ah=$('#after-hours');ah.hidden=false;
-    ah.innerHTML='<br><strong>After hours:</strong> for emergencies such as active flooding or no heat in cold weather, call <a href="tel:'+S.esc(C.EMERGENCY_PHONE_TEL||C.EMERGENCY_PHONE_DISPLAY)+'">'+S.esc(C.EMERGENCY_PHONE_DISPLAY)+'</a>.';
+    var ah=$('#after-hours'),tx=C.EMERGENCY_TEXT||'Emergency after hours? Call {phone}.',parts=tx.split('{phone}');
+    ah.innerHTML='<strong>'+S.esc(parts[0])+'<a href="tel:'+S.esc(C.EMERGENCY_PHONE_TEL||C.EMERGENCY_PHONE_DISPLAY)+'">'+S.esc(C.EMERGENCY_PHONE_DISPLAY)+'</a>'+S.esc(parts.slice(1).join(''))+'</strong>';
+    ah.hidden=false;
   }
   S.loadTurnstile();
 

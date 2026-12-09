@@ -37,6 +37,8 @@
  <h1>Apply for an apartment</h1>
  <p class="lead">Takes about 10 minutes. Questions? Call us at <a data-phone href="tel:+19857810149">(985) 781-0149</a>, <span data-hours>Monday–Friday, 9:00 AM–5:00 PM</span>, or email <a data-email href="mailto:rent@stonecreekapartmentsslidell.com">rent@stonecreekapartmentsslidell.com</a>.</p>
 
+ <div id="feebox" class="box" hidden></div>
+
  <div id="notready" class="box warn" hidden><strong>Online applications are not open yet.</strong> Please call the leasing office to apply.</div>
 
  <div class="box danger">
@@ -139,7 +141,6 @@
    <div class="field"><label for="comments" class="lab">Comments</label><textarea id="comments" maxlength="1500"></textarea></div>
   </fieldset>
 
-  <div id="feebox" class="box" hidden></div>
   <!-- La. R.S. 9:3258.1 application-fee notice. DRAFT WORDING: have the property attorney review before this page goes live. -->
   <div id="lanotice" class="box" hidden>
    <strong>Application fee notice (Louisiana R.S. 9:3258.1)</strong>
@@ -208,7 +209,10 @@
   var S=window.SC,C=S.C,$=S.$;
 
   // Pending items from Brian: shown only when set in assets/config.js
-  if(C.APPLICATION_FEE_TEXT){var f=$('#feebox');f.hidden=false;f.innerHTML='<strong>Application fee:</strong> '+S.esc(C.APPLICATION_FEE_TEXT)+'.'}
+  if(C.APPLICATION_FEE_TEXT||C.ADMIN_FEE_TEXT){var f=$('#feebox'),li='';
+    if(C.APPLICATION_FEE_TEXT)li+='<li><strong>Application fee:</strong> '+S.esc(C.APPLICATION_FEE_TEXT)+'.</li>';
+    if(C.ADMIN_FEE_TEXT)li+='<li><strong>Administrative fee:</strong> '+S.esc(C.ADMIN_FEE_TEXT)+'.</li>';
+    f.innerHTML='<strong>Fees</strong><ul style="margin:6px 0 0;padding-left:20px">'+li+'</ul>';f.hidden=false}
   if(C.SCREENING_URL){var s=$('#screenbox');s.hidden=false;s.innerHTML='<strong>Next step after you submit:</strong> you will be sent to '+S.esc(C.SCREENING_NAME||'our screening company')+' to verify your identity and pay for your credit and background report. That is where Social Security numbers are handled, never on this page.'}
 
   // Online application fee (Stripe, test mode). The amount comes from the database (public_app_fee), never from this page.

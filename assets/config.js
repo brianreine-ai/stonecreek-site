@@ -20,10 +20,12 @@ window.SC_CONFIG = {
   // PENDING: which screening service Brian picks. Full https link, or "" until chosen.
   SCREENING_URL: "",
   SCREENING_NAME: "",            // e.g. "TransUnion SmartMove"
-  // PENDING: application fee wording shown on the form. "" hides the fee line.
-  APPLICATION_FEE_TEXT: "$50 per applicant, paid online on Stripe's secure page after you submit (see the notice below)",  // stage1/preview wording (online payments on)
-  // PENDING (Brian): after-hours emergency number. "" keeps the after-hours line hidden on /maintenance/
-  // (the page then shows "call the office during office hours"). Example: "(985) 555-0123" and "+19855550123".
-  EMERGENCY_PHONE_DISPLAY: "",
-  EMERGENCY_PHONE_TEL: ""
+  // Fees shown at the top of /apply/. "" hides a line. stage1: the $50 is paid online (see the R.S. 9:3258.1 notice).
+  APPLICATION_FEE_TEXT: "$50 per applicant, paid online on Stripe's secure page after you submit (see the notice below)",
+  ADMIN_FEE_TEXT: "$25. The office will explain when it's due",
+  // After-hours emergency line on /maintenance/ (Brian, Dec 9, 2026: office line, answered by the answering service).
+  // To switch services, change these three. {phone} becomes the tap-to-call link. "" for EMERGENCY_PHONE_DISPLAY hides the line.
+  EMERGENCY_PHONE_DISPLAY: "(985) 781-0149",
+  EMERGENCY_PHONE_TEL: "+19857810149",
+  EMERGENCY_TEXT: "Emergency after hours? Call {phone}, and our answering service will take your call."
 };
