@@ -205,6 +205,7 @@
           $("whoname").textContent = (n.data && n.data.display_name) || "";
           $("who").hidden = false;
           show("app");
+          if (window.SCNav) window.SCNav.applyRole(role);
           $("q").addEventListener("input", renderBody);
           $("fstatus").addEventListener("change", renderBody);
           $("fbuilding").addEventListener("change", renderBody);
