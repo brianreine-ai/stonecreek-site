@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lease signing | Stone Creek Apartments staff</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#1d4f91">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://dqgvhwyqsyzgwojsnhhd.supabase.co; base-uri 'self'; form-action 'self'">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231d4f91'/%3E%3Cpath d='M16 6 5 16h3v10h16V16h3z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../../assets/forms.css">
+<link rel="stylesheet" href="../../assets/staff.css">
+<link rel="stylesheet" href="../../assets/rentroll.css">
+<link rel="stylesheet" href="../../assets/pms.css">
+</head>
+<body>
+<header>
+ <div class="wrap">
+  <a href="../../" aria-label="Stone Creek Apartments home"><img src="../../assets/logo.jpg" alt="Stone Creek Apartments logo" width="409" height="152"></a>
+  <div class="who" id="who" hidden><span id="whoname"></span> <a class="btn btn-ghost" href="../">Office</a></div>
+ </div>
+</header>
+
+<main class="wrap wide rr-wide">
+ <div id="loading" class="lead">Loading...</div>
+ <section id="needsignin" hidden><h1>Lease signing</h1><div class="box warn">Please sign in on the <a href="../">staff page</a> first, then come back here.</div></section>
+ <section id="nostaff" hidden><h1>Lease signing</h1><div class="box warn">This login does not have access to this page. Ask the office manager.</div></section>
+
+ <section id="app" hidden>
+  <h1>Lease signing</h1>
+  <div class="subtabs">
+   <a class="tab" href="../rent-roll/">Rent roll</a>
+   <a class="tab" href="../work-orders/">Work orders</a>
+   <a class="tab" href="../tours/">Showings</a>
+  </div>
+  <div class="box warn"><strong>TEST MODE.</strong> Leases sent from this page are SAMPLE leases with placeholder wording, sent through SignWell in test mode. Nothing signed here is binding. Never type Social Security, bank or card numbers.</div>
+
+  <h2>Start a lease</h2>
+  <form id="f" autocomplete="off" novalidate>
+   <fieldset>
+    <legend>1. Who is signing</legend>
+    <div class="field"><label for="who-kind">Person</label>
+     <select id="who-kind"><option value="app">Approved applicant</option><option value="res">Current resident (renewal)</option></select></div>
+    <div class="field" id="app-wrap"><label for="app-pick">Approved applicant</label><select id="app-pick"></select><div class="hint" id="app-hint"></div></div>
+    <div class="field" id="res-wrap" hidden>
+     <label for="res-q">Find resident</label><input type="search" id="res-q" placeholder="Type part of the name" maxlength="60">
+     <label for="res-pick">Resident</label><select id="res-pick"></select>
+    </div>
+    <div class="field"><label for="email">Signer email (SignWell's signing link goes here)</label><input type="email" id="email" maxlength="200" required>
+     <div class="hint">For testing, use an address we control, such as breine@mail.grokbot.com. Do not use a real tenant's address.</div></div>
+   </fieldset>
+   <fieldset>
+    <legend>2. Apartment and terms</legend>
+    <div class="field"><label for="unit">Apartment</label><select id="unit"></select></div>
+    <div class="row two">
+     <div class="field"><label for="rent">Monthly rent ($)</label><input type="number" id="rent" min="1" max="100000" step="0.01" required></div>
+     <div class="field"><label for="deposit">Security deposit ($)</label><input type="number" id="deposit" min="0" max="100000" step="0.01" required></div>
+    </div>
+    <div class="row two">
+     <div class="field"><label for="start">Lease start</label><input type="date" id="start" required></div>
+     <div class="field"><label for="end">Lease end</label><input type="date" id="end" required></div>
+    </div>
+   </fieldset>
+   <fieldset>
+    <legend>3. How the signer gets it</legend>
+    <div class="field"><select id="delivery" aria-label="Delivery">
+     <option value="email">SignWell emails the signing link to the signer (test mode)</option>
+     <option value="embedded">No email. I will open or hand over the signing link myself</option>
+    </select></div>
+   </fieldset>
+   <div class="actions"><button type="submit" class="btn btn-primary" id="send">Send sample lease for signing (test mode)</button></div>
+   <div id="formmsg" class="msg" aria-live="polite"></div>
+   <div id="linkbox" hidden><div class="hint">Signing link (opens SignWell's signing page, test mode):</div><div class="linkbox" id="linktext"></div> <a class="btn btn-ghost" id="linkopen" target="_blank" rel="noopener noreferrer">Open signing page</a></div>
+  </form>
+
+  <h2>Leases out for signing</h2>
+  <div class="toolbar"><button type="button" class="btn btn-ghost" id="refresh">Reload list</button></div>
+  <div id="listmsg" class="hint" aria-live="polite"></div>
+  <ul id="list" class="list"></ul>
+ </section>
+</main>
+
+<footer><div class="wrap wide">Staff area. Resident information is private. Never type Social Security, bank or card numbers anywhere.</div></footer>
+
+<script src="../../assets/config.js"></script>
+<script src="../../assets/vendor/supabase-js-2.120.0.umd.js"></script>
+<script src="../../assets/sc-common.js"></script>
+<script src="../../assets/leases.js"></script>
+</body>
+</html>

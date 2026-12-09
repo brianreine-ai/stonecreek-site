@@ -156,6 +156,7 @@
     $("tab-app").hidden = !can("application");
     $("tab-mnt").hidden = !can("maintenance");
     $("tab-tours").hidden = ["admin", "manager"].indexOf(state.role) < 0;
+    $("tab-leases").hidden = ["admin", "manager"].indexOf(state.role) < 0;
     $("tab-rr").hidden = ["admin", "manager", "finance"].indexOf(state.role) < 0;
     $("tab-wo").hidden = ["admin", "manager", "maintenance", "finance"].indexOf(state.role) < 0;
     $("tab-acct").hidden = ["admin", "manager", "finance"].indexOf(state.role) < 0;
