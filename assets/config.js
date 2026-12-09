@@ -17,7 +17,6 @@ window.SC_CONFIG = {
   // PENDING: which screening service Brian picks. Full https link, or "" until chosen.
   SCREENING_URL: "",
   SCREENING_NAME: "",            // e.g. "TransUnion SmartMove"
-  // PENDING: application fee wording shown on the form. "" hides the fee line.
   // Fees shown at the top of /apply/. "" hides a line. When each is due is not in any source yet, so the office explains it.
   APPLICATION_FEE_TEXT: "$50 per applicant. The office will tell you how and when to pay it",
   ADMIN_FEE_TEXT: "$25. The office will explain when it's due",
