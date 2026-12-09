@@ -75,20 +75,22 @@
     var em = $("email").value.trim();
     var m = $("forgotmsg"); m.hidden = false;
     if (!em) { m.textContent = "Type your email above first, then tap this again."; return; }
-    sb.auth.resetPasswordForEmail(em, { redirectTo: location.origin + location.pathname }).then(function () {
-      m.textContent = "If that email is a staff login, a reset link is on its way.";
-    });
+    m.textContent = "Sending...";
+    var done = function () { m.textContent = "If that email is a staff login, a reset link is on its way. Check your inbox (and junk mail). It works for 1 hour."; };
+    fetch(C.FUNCTIONS_URL + "/staff-reset", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: em }) })
+      .then(done, function () { m.textContent = "Could not send right now. Please try again in a minute, or call the office."; });
   });
   $("recoverform").addEventListener("submit", function (ev) {
     ev.preventDefault(); err("recovererr", "");
     sb.auth.updateUser({ password: $("newpw").value }).then(function (r) {
       if (r.error) { err("recovererr", "Could not save that password. Try a longer one."); return; }
+      recovering = false;
       history.replaceState(null, "", location.pathname);
       start();
     });
   });
   $("signout").addEventListener("click", function () { sb.auth.signOut().then(function () { location.reload(); }); });
-  sb.auth.onAuthStateChange(function (event) { if (event === "PASSWORD_RECOVERY") show("recover"); });
+  sb.auth.onAuthStateChange(function (event) { if (event === "PASSWORD_RECOVERY") { recovering = true; show("recover"); } });
 
   // ---------- change password (needs an active staff session; no email, no current password) ----------
   function openPassword() {
@@ -129,11 +131,14 @@
   ["click", "keydown", "touchstart"].forEach(function (e) { document.addEventListener(e, bump, { passive: true }); });
 
   // ---------- start ----------
+  // True while the person arrived from a reset link and still has to choose a new password.
+  var recovering = /[#&]type=recovery(&|$)/.test(location.hash);
   function start() {
     show("loading");
     sb.auth.getSession().then(function (r) {
       var sess = r.data && r.data.session;
       if (!sess) { show("signin"); return; }
+      if (recovering) { show("recover"); $("newpw").focus(); return; }
       state.uid = sess.user.id;
       return sb.rpc("staff_role").then(function (rr) {
         state.role = rr.error ? null : rr.data;
