@@ -8,6 +8,7 @@
 //     ALERT_SMTP_PASS  16-character Google app password for that mailbox
 //     ALERT_TO         where application alerts go (default rent@stonecreekapartmentsslidell.com)
 //     ALERT_TO_MAINTENANCE  where maintenance alerts go (default maintenance@stonecreekapartmentsslidell.com, a Google Group)
+//     ALERT_TO_TOURS   where showing (tour) alerts go (default ALERT_TO, then rent@stonecreekapartmentsslidell.com)
 //   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY  (provided by Supabase automatically)
 import { createClient } from "npm:@supabase/supabase-js@2";
 

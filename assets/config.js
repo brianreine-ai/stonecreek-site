@@ -21,8 +21,9 @@ window.SC_CONFIG = {
   SCREENING_URL: "",
   SCREENING_NAME: "",            // e.g. "TransUnion SmartMove"
   // PENDING: application fee wording shown on the form. "" hides the fee line.
-  APPLICATION_FEE_TEXT: "",      // e.g. "$50 per applicant, paid at the leasing office"
-  // PENDING: after-hours emergency number. "" shows office hours only.
+  APPLICATION_FEE_TEXT: "$50 per applicant. The office will contact you about paying it and about the screening step",
+  // PENDING (Brian): after-hours emergency number. "" keeps the after-hours line hidden on /maintenance/
+  // (the page then shows "call the office during office hours"). Example: "(985) 555-0123" and "+19855550123".
   EMERGENCY_PHONE_DISPLAY: "",
   EMERGENCY_PHONE_TEL: ""
 };
