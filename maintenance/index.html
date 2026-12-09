@@ -120,6 +120,8 @@
   if(C.EMERGENCY_PHONE_DISPLAY){
     var ah=$('#after-hours'),tx=C.EMERGENCY_TEXT||'Emergency after hours? Call {phone}.',parts=tx.split('{phone}');
     ah.innerHTML='<strong>'+S.esc(parts[0])+'<a href="tel:'+S.esc(C.EMERGENCY_PHONE_TEL||C.EMERGENCY_PHONE_DISPLAY)+'">'+S.esc(C.EMERGENCY_PHONE_DISPLAY)+'</a>'+S.esc(parts.slice(1).join(''))+'</strong>';
+    if(C.EMERGENCY_TEXT_2){var p2=C.EMERGENCY_TEXT_2.split('{911}');
+      ah.innerHTML+='<br>'+S.esc(p2[0])+(p2.length>1?'<a href="tel:911">911</a>'+S.esc(p2.slice(1).join('{911}')):'');}
     ah.hidden=false;
   }
   S.loadTurnstile();

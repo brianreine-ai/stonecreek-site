@@ -19,12 +19,14 @@ window.SC_CONFIG = {
   SCREENING_NAME: "",            // e.g. "TransUnion SmartMove"
   // Fees shown at the top of /apply/. "" hides a line. Both are due when you apply (Brian, Dec 9, 2026).
   APPLICATION_FEE_TEXT: "$50 per applicant, due when you apply",
-  ADMIN_FEE_TEXT: "$25, due when you apply",
+  ADMIN_FEE_TEXT: "$25 per applicant, due when you apply",
   // Extra line under the fees. Main: online pay is not live, so the office explains how to pay.
   FEES_NOTE: "The office will contact you about how to pay.",
   // After-hours emergency line on /maintenance/ (Brian, Dec 9, 2026: office line, answered by the answering service).
   // To switch services, change these three. {phone} becomes the tap-to-call link. "" for EMERGENCY_PHONE_DISPLAY hides the line.
   EMERGENCY_PHONE_DISPLAY: "(985) 781-0149",
   EMERGENCY_PHONE_TEL: "+19857810149",
-  EMERGENCY_TEXT: "Emergency after hours? Call {phone}, and our answering service will take your call."
+  EMERGENCY_TEXT: "Emergency after hours? Call {phone}, and our answering service will take your call.",
+  // Second line under the after-hours line. {911} becomes a tel:911 link. "" hides it.
+  EMERGENCY_TEXT_2: "If anyone is in immediate danger, call {911}."
 };
