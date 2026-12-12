@@ -33,6 +33,7 @@
   <div class="toolbar" id="tabs" role="tablist">
    <button type="button" class="btn btn-primary" id="tab-log" role="tab" aria-selected="true">Maintenance log</button>
    <button type="button" class="btn btn-ghost" id="tab-eq" role="tab" aria-selected="false">Equipment register</button>
+   <button type="button" class="btn btn-ghost" id="tab-sum" role="tab" aria-selected="false" hidden>Cost summary (owner only)</button>
   </div>
   <div id="listview">
    <div class="toolbar">
@@ -65,6 +66,7 @@
    <ul id="elist" class="list"></ul>
    <button type="button" class="btn btn-ghost" id="emore" hidden>Show more</button>
   </div>
+  <div id="sumview" hidden><div id="sumbody"></div></div>
   <div id="detailview" hidden>
    <button type="button" class="small-btn" id="back">&larr; Back</button>
    <div id="detail"></div>

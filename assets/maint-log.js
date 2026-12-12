@@ -1,6 +1,8 @@
 // Staff maintenance log + equipment register (one page, two tabs: #log list and #equipment).
 // Reads/writes maintenance_log / equipment_register / log_attachments (maintenance_log_id) and the private log-files bucket
 // through RLS (admin/manager/maintenance write, finance read, admin delete). All text goes on the page with textContent only.
+// COSTS ARE OWNER-ONLY: dollar fields live in maintenance_costs / equipment_private and invoice files under maint/ in log-files.
+// RLS lets only Brian's own login (public.is_owner()) read them; for everyone else those queries return nothing.
 (function () {
   "use strict";
   var S = window.SC, sb = S.sb, $ = S.$, el = S.el;
@@ -10,8 +12,8 @@
   var EQTYPE = [["condenser", "Condenser (outdoor unit)"], ["air_handler", "Air handler"], ["evaporator_coil", "Evaporator coil"], ["furnace", "Furnace"], ["package_unit", "Package unit"], ["heat_kit", "Heat kit"], ["thermostat", "Thermostat"], ["water_heater", "Water heater"], ["refrigerator", "Refrigerator"], ["range", "Range / stove"], ["dishwasher", "Dishwasher"], ["washer", "Washer"], ["dryer", "Dryer"], ["disposal", "Disposal"], ["microwave", "Microwave"], ["fire_extinguisher", "Fire extinguisher"], ["fire_alarm_panel", "Fire alarm panel"], ["sprinkler_riser", "Sprinkler riser"], ["backflow", "Backflow preventer"], ["fitness_equipment", "Fitness equipment"], ["other", "Other"]];
   var EQSTATUS = [["in_service", "In service"], ["replaced", "Replaced"], ["removed", "Removed"], ["unknown", "Unknown"]];
   var MAXFILE = 25 * 1024 * 1024, OKTYPE = ["application/pdf", "image/jpeg", "image/png", "image/webp"], PAGE = 150;
-  var LCOLS = "id,property_id,building,unit_label,category,entry_type,entry_date,title,description,vendor_id,cost,cost_basis,invoice_no,status,work_order_id,source,updated_at";
-  var ECOLS = "id,property_id,building,unit_label,equipment_type,make,model,serial,details,installed_on,removed_on,status,vendor_id,cost,maintenance_log_id,source,updated_at";
+  var LCOLS = "id,property_id,building,unit_label,category,entry_type,entry_date,title,description,vendor_id,invoice_no,status,work_order_id,source,updated_at";
+  var ECOLS = "id,property_id,building,unit_label,equipment_type,make,model,serial,details,installed_on,removed_on,status,vendor_id,maintenance_log_id,source,updated_at";
   var LFIELDS = [
     { k: "property_id", l: "Property", t: "property" },
     { k: "building", l: "Building", t: "text", max: 200, hint: "e.g. 412 Joseph St, Building 6, whole property" },
@@ -22,12 +24,15 @@
     { k: "title", l: "What was done", t: "text", max: 200, req: true },
     { k: "description", l: "Details", t: "textarea", max: 6000 },
     { k: "vendor_id", l: "Vendor", t: "vendor" },
-    { k: "cost", l: "Cost (invoice amount only)", t: "money", hint: "Leave blank if there is no invoice. Put quote amounts in the next box, not here." },
-    { k: "cost_basis", l: "Where the cost comes from", t: "text", max: 300, hint: "e.g. invoice, QuickBooks bill, quote amount" },
     { k: "invoice_no", l: "Invoice number", t: "text", max: 200 },
     { k: "status", l: "Status", t: "select", o: STATUS },
     { k: "work_order_id", l: "Related work order", t: "wo" },
     { k: "source", l: "Source of this record", t: "text", max: 500 }
+  ];
+  // Owner-only extras (stored in maintenance_costs; never shown to staff)
+  var OFIELDS = [
+    { k: "cost", l: "Cost (invoice amount only)", t: "money", hint: "Owner only. Leave blank if there is no invoice. Quote amounts go in the next box, not here." },
+    { k: "cost_basis", l: "Where the cost comes from", t: "text", max: 300, hint: "Owner only. e.g. invoice, QuickBooks bill, quote amount" }
   ];
   var EFIELDS = [
     { k: "property_id", l: "Property", t: "property" },
@@ -42,10 +47,10 @@
     { k: "status", l: "Status", t: "select", o: EQSTATUS },
     { k: "details", l: "Details", t: "textarea", max: 2000, hint: "Size, refrigerant, SEER, warranty, what it replaced" },
     { k: "vendor_id", l: "Installed by", t: "vendor" },
-    { k: "cost", l: "Invoice cost", t: "money" },
     { k: "source", l: "Source of this record", t: "text", max: 500 }
   ];
-  var st = { me: null, rows: [], eq: [], props: [], vendors: [], wos: [], counts: {}, canWrite: false, isAdmin: false, shown: PAGE, eshown: PAGE, tab: "log" };
+  var st = { me: null, owner: false, costs: {}, rows: [], eq: [], props: [], vendors: [], wos: [], counts: {}, canWrite: false, isAdmin: false, shown: PAGE, eshown: PAGE, tab: "log" };
+  function costOf(x) { var c = st.costs[x.id]; return c && c.cost != null ? Number(c.cost) : null; }
 
   function lab(list, v) { for (var i = 0; i < list.length; i++) if (list[i][0] === v) return list[i][1]; return v || ""; }
   function propName(id) { var p = st.props.filter(function (x) { return x.id === id; })[0]; return p ? p.name : ""; }
@@ -54,12 +59,13 @@
   function go(h) { if (location.hash.replace(/^#/, "") === h) route(); else location.hash = h; }
   function badge(cls, t) { return el("span", "badge " + cls, t); }
   function isOpen(s) { return s === "open" || s === "scheduled" || s === "in_progress" || s === "on_hold"; }
-  function counted(x) { return x.cost != null && x.entry_type !== "quote" && x.status !== "cancelled"; }
+  function counted(x) { return costOf(x) != null && x.entry_type !== "quote" && x.status !== "cancelled"; }
 
-  function pageAll(table, cols) {
+  function pageAll(table, cols) { return pageAllBy(table, cols, "id"); }
+  function pageAllBy(table, cols, key) {
     var out = [];
     function step(from) {
-      return sb.from(table).select(cols).order("id").range(from, from + 999).then(function (r) {
+      return sb.from(table).select(cols).order(key).range(from, from + 999).then(function (r) {
         if (r.error) throw r.error;
         out = out.concat(r.data || []);
         return (r.data || []).length === 1000 && from < 20000 ? step(from + 1000) : out;
@@ -85,14 +91,16 @@
     $("listmsg").textContent = "Loading..."; $("elistmsg").textContent = "Loading...";
     return Promise.all([
       pageAll("maintenance_log", LCOLS), pageAll("equipment_register", ECOLS),
-      sb.from("log_attachments").select("maintenance_log_id").not("maintenance_log_id", "is", null).limit(10000)
+      st.owner ? sb.from("log_attachments").select("maintenance_log_id").not("maintenance_log_id", "is", null).limit(10000) : Promise.resolve({ data: [] }),
+      st.owner ? pageAllBy("maintenance_costs", "maintenance_log_id,cost", "maintenance_log_id") : Promise.resolve([])
     ]).then(function (r) {
-      st.rows = r[0]; st.eq = r[1]; st.counts = {};
+      st.rows = r[0]; st.eq = r[1]; st.counts = {}; st.costs = {};
       (r[2].data || []).forEach(function (a) { st.counts[a.maintenance_log_id] = (st.counts[a.maintenance_log_id] || 0) + 1; });
+      (r[3] || []).forEach(function (c) { st.costs[c.maintenance_log_id] = c; });
       var years = {}; st.rows.forEach(function (x) { if (x.entry_date) years[x.entry_date.slice(0, 4)] = 1; });
       var fy = $("fyear"), keep = fy.value; fy.textContent = ""; S.option(fy, "", "All");
       Object.keys(years).sort().reverse().forEach(function (y) { S.option(fy, y, y); }); fy.value = keep;
-      render(); renderEq();
+      if (st.tab === "sum") renderSummary(); else { render(); renderEq(); }
     }).catch(function () { $("listmsg").textContent = "Could not load. Try Refresh, or sign in again."; });
   }
   function hay(parts) { return parts.join(" ").toLowerCase(); }
@@ -106,7 +114,7 @@
       if (c && x.category !== c) return false;
       if (t && x.entry_type !== t) return false;
       if (y && (x.entry_date || "").slice(0, 4) !== y) return false;
-      return matchQ(q, hay([x.title, x.building, x.unit_label, x.unit_label ? "unit:" + x.unit_label : "", vendorName(x.vendor_id), x.description, x.invoice_no, x.cost_basis, x.source, propName(x.property_id), lab(CAT, x.category), lab(ETYPE, x.entry_type)]));
+      return matchQ(q, hay([x.title, x.building, x.unit_label, x.unit_label ? "unit:" + x.unit_label : "", vendorName(x.vendor_id), x.description, x.invoice_no, x.source, propName(x.property_id), lab(CAT, x.category), lab(ETYPE, x.entry_type)]));
     }).sort(function (a, b) { return (b.entry_date || "0").localeCompare(a.entry_date || "0"); });
   }
   function kpi(k, v) { var d = el("div", "kpi"); d.appendChild(el("div", "k", k)); d.appendChild(el("div", "v", v)); return d; }
@@ -115,16 +123,16 @@
     var k = $("kpis"); k.textContent = "";
     var units = {}; rows.forEach(function (x) { if (x.unit_label) units[x.unit_label] = 1; });
     k.appendChild(kpi("Entries shown", String(rows.length)));
-    k.appendChild(kpi("Invoice cost shown", S.money(rows.filter(counted).reduce(function (a, x) { return a + Number(x.cost || 0); }, 0))));
+    if (st.owner) k.appendChild(kpi("Invoice cost shown", S.money(rows.filter(counted).reduce(function (a, x) { return a + costOf(x); }, 0))));
     k.appendChild(kpi("Units with entries", String(Object.keys(units).length)));
     k.appendChild(kpi("Open or in progress", String(rows.filter(function (x) { return isOpen(x.status); }).length)));
-    $("listmsg").textContent = rows.length ? rows.length + (rows.length === 1 ? " entry" : " entries") + ", newest first. Invoice cost leaves out quotes and blank amounts. Search a unit like 412-08 to see its history." : "Nothing here.";
+    $("listmsg").textContent = rows.length ? rows.length + (rows.length === 1 ? " entry" : " entries") + ", newest first. " + (st.owner ? "Invoice cost leaves out quotes and blank amounts. " : "") + "Search a unit like 412-08 to see its history." : "Nothing here.";
     rows.slice(0, st.shown).forEach(function (x) {
       var li = el("li"), b = el("button", "item"); b.type = "button";
       var top = el("div", "top");
       top.appendChild(el("span", "name", (x.entry_date ? S.day(x.entry_date) + "  ·  " : "") + (x.unit_label ? x.unit_label + "  ·  " : "") + x.title));
       var right = el("span"); if (x.entry_type === "quote") right.appendChild(badge("considering", "Quote")); else right.appendChild(badge(x.status, lab(STATUS, x.status))); top.appendChild(right); b.appendChild(top);
-      b.appendChild(el("div", "sub", [propName(x.property_id), x.building, lab(CAT, x.category), lab(ETYPE, x.entry_type), vendorName(x.vendor_id), x.cost != null ? S.money(x.cost) : "", x.invoice_no ? "Inv " + x.invoice_no : "", st.counts[x.id] ? st.counts[x.id] + (st.counts[x.id] === 1 ? " file" : " files") : ""].filter(Boolean).join("  ·  ")));
+      b.appendChild(el("div", "sub", [propName(x.property_id), x.building, lab(CAT, x.category), lab(ETYPE, x.entry_type), vendorName(x.vendor_id), st.owner && costOf(x) != null ? S.money(costOf(x)) : "", x.invoice_no ? "Inv " + x.invoice_no : "", st.counts[x.id] ? st.counts[x.id] + (st.counts[x.id] === 1 ? " file" : " files") : ""].filter(Boolean).join("  ·  ")));
       b.addEventListener("click", function () { location.hash = "e=" + x.id; });
       li.appendChild(b); ul.appendChild(li);
     });
@@ -172,7 +180,12 @@
     return { wrap: w, input: i };
   }
   function openForm(kind, row) {
-    var table = kind === "eq" ? "equipment_register" : "maintenance_log", fields = kind === "eq" ? EFIELDS : LFIELDS, hk = kind === "eq" ? "q=" : "e=";
+    if (kind === "log" && st.owner && row && !row._costs) {
+      return sb.from("maintenance_costs").select("cost,cost_basis").eq("maintenance_log_id", row.id).maybeSingle().then(function (r) {
+        var c = r.data || {}; row._costs = true; row.cost = c.cost; row.cost_basis = c.cost_basis; openForm(kind, row);
+      });
+    }
+    var table = kind === "eq" ? "equipment_register" : "maintenance_log", fields = kind === "eq" ? EFIELDS : (st.owner ? LFIELDS.concat(OFIELDS) : LFIELDS), hk = kind === "eq" ? "q=" : "e=";
     showDetail();
     var d = $("detail"); d.textContent = ""; var v = row || { status: kind === "eq" ? "in_service" : "done", property_id: (st.props[0] && st.props[0].id) };
     d.appendChild(el("h1", null, row ? (kind === "eq" ? "Edit equipment" : "Edit entry") : (kind === "eq" ? "Add equipment" : "New maintenance entry")));
@@ -192,14 +205,21 @@
         else if (t === "select" || t === "property") out[f.k] = x;
         else out[f.k] = String(x).trim() === "" && !f.req ? null : String(x).trim();
       });
-      if (kind === "log" && out.entry_type === "quote" && out.cost != null) bad = "Quotes are not costs. Leave Cost blank and put the quote amount in 'Where the cost comes from'.";
+      if (kind === "log" && st.owner && out.entry_type === "quote" && out.cost != null) bad = "Quotes are not costs. Leave Cost blank and put the quote amount in 'Where the cost comes from'.";
       if (bad) { msg.className = "msg err"; msg.textContent = bad; return; }
       save.disabled = true; msg.className = "msg"; msg.textContent = "Saving...";
+      var priv = null;
+      if (kind === "log" && st.owner) { priv = { cost: out.cost, cost_basis: out.cost_basis }; delete out.cost; delete out.cost_basis; }
       var p = row ? sb.from(table).update(out).eq("id", row.id).select("id") : sb.from(table).insert(out).select("id");
       p.then(function (r) {
-        save.disabled = false;
-        if (r.error || !r.data || !r.data.length) { msg.className = "msg err"; msg.textContent = r.error && r.error.code === "22023" ? "That looks like an SSN or card number. Remove it." : "Not saved. You may not have permission."; return; }
-        load().then(function () { go(hk + r.data[0].id); });
+        if (r.error || !r.data || !r.data.length) { save.disabled = false; msg.className = "msg err"; msg.textContent = r.error && r.error.code === "22023" ? (/Dollar/.test(r.error.message || "") ? "Dollar amounts are not allowed in these fields." : "That looks like an SSN or card number. Remove it.") : "Not saved. You may not have permission."; return; }
+        var id = r.data[0].id;
+        var after = priv && (priv.cost != null || priv.cost_basis != null || row) ? sb.from("maintenance_costs").upsert({ maintenance_log_id: id, cost: priv.cost, cost_basis: priv.cost_basis }).select("maintenance_log_id") : Promise.resolve({});
+        after.then(function (c) {
+          save.disabled = false;
+          if (c && c.error) { msg.className = "msg err"; msg.textContent = "Saved, but the cost was not saved."; return; }
+          load().then(function () { go(hk + id); });
+        });
       });
     });
     card.appendChild(msg); card.appendChild(save); card.appendChild(document.createTextNode(" ")); card.appendChild(cancel);
@@ -210,6 +230,7 @@
   function safeName(n) { return String(n).replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80) || "file"; }
   function renderFiles(card, entry) {
     var holder = el("div"); card.appendChild(holder);
+    if (!st.owner) { holder.appendChild(el("p", "hint", "Invoice and bill files are kept private by the owner.")); return; }
     holder.appendChild(el("p", "hint", "Loading files..."));
     sb.from("log_attachments").select("id,storage_path,file_name,content_type,size_bytes,kind,created_at").eq("maintenance_log_id", entry.id).order("created_at").then(function (r) {
       holder.textContent = "";
@@ -264,7 +285,7 @@
   }
 
   // ---------- detail ----------
-  function showDetail() { $("listview").hidden = true; $("eqview").hidden = true; $("tabs").hidden = true; $("detailview").hidden = false; }
+  function showDetail() { $("listview").hidden = true; $("eqview").hidden = true; $("sumview").hidden = true; $("tabs").hidden = true; $("detailview").hidden = false; }
   function adminBar(d, table, x, kind, statuses) {
     var bar = el("div", "statusbox card");
     var sel = el("select"); statuses.forEach(function (s) { S.option(sel, s[0], s[1]); }); sel.value = x.status; sel.id = "d-status"; sel.setAttribute("aria-label", "Status");
@@ -307,16 +328,27 @@
       var c = el("div", "card"), dl = el("dl", "facts");
       S.fact(dl, "Property", propName(x.property_id));
       LFIELDS.forEach(function (f) {
-        if (["property_id", "status", "vendor_id", "work_order_id", "cost", "title"].indexOf(f.k) >= 0) return;
+        if (["property_id", "status", "vendor_id", "work_order_id", "title"].indexOf(f.k) >= 0) return;
         var v = x[f.k]; if (f.t === "date") v = S.day(v); else if (f.t === "select") v = lab(f.o, v);
         S.fact(dl, f.l, v);
       });
-      S.fact(dl, "Vendor", vendorName(x.vendor_id)); S.fact(dl, "Cost", x.cost != null ? S.money(x.cost) : "Not documented");
+      S.fact(dl, "Vendor", vendorName(x.vendor_id));
+      var ownerBox = null;
+      if (st.owner) { ownerBox = el("div", "card"); ownerBox.appendChild(el("h2", null, "Owner only: cost and original text")); }
       var wo = x.work_order_id ? woOf(x.work_order_id) : null;
       if (wo) { dl.appendChild(el("dt", null, "Related work order")); var dd = el("dd"), a = el("a", null, "WO-" + wo.wo_no + "  " + wo.title); a.href = "../work-orders/#wo=" + wo.id; dd.appendChild(a); dl.appendChild(dd); }
       unitLink(dl, x);
       S.fact(dl, "Last updated", S.when(x.updated_at));
       c.appendChild(dl); d.appendChild(c);
+      if (ownerBox) {
+        d.appendChild(ownerBox);
+        sb.from("maintenance_costs").select("cost,cost_basis,full_title,full_description,full_source").eq("maintenance_log_id", x.id).maybeSingle().then(function (q) {
+          var o = q.data || {}, odl = el("dl", "facts");
+          S.fact(odl, "Cost", o.cost != null ? S.money(o.cost) : "Not documented");
+          S.fact(odl, "Where the cost comes from", o.cost_basis); S.fact(odl, "Original title", o.full_title); S.fact(odl, "Original details", o.full_description); S.fact(odl, "Original source", o.full_source);
+          ownerBox.appendChild(odl);
+        });
+      }
       var eqs = st.eq.filter(function (e) { return e.maintenance_log_id === x.id; });
       if (eqs.length) {
         var ec = el("div", "card"); ec.appendChild(el("h2", null, "Equipment on this invoice")); var ul = el("ul", "history");
@@ -339,24 +371,48 @@
       var c = el("div", "card"), dl = el("dl", "facts");
       S.fact(dl, "Property", propName(x.property_id));
       EFIELDS.forEach(function (f) {
-        if (["property_id", "status", "vendor_id", "cost"].indexOf(f.k) >= 0) return;
+        if (["property_id", "status", "vendor_id"].indexOf(f.k) >= 0) return;
         var v = x[f.k]; if (f.t === "date") v = S.day(v); else if (f.t === "select") v = lab(f.o, v);
         S.fact(dl, f.l, v);
       });
-      S.fact(dl, "Installed by", vendorName(x.vendor_id)); S.fact(dl, "Invoice cost", x.cost != null ? S.money(x.cost) : "");
-      if (x.maintenance_log_id) { dl.appendChild(el("dt", null, "Invoice entry")); var dd = el("dd"), a = el("a", null, "Open the maintenance log entry (invoice file)"); a.href = "#e=" + x.maintenance_log_id; dd.appendChild(a); dl.appendChild(dd); }
+      S.fact(dl, "Installed by", vendorName(x.vendor_id));
+      if (x.maintenance_log_id) { dl.appendChild(el("dt", null, "Invoice entry")); var dd = el("dd"), a = el("a", null, "Open the maintenance log entry"); a.href = "#e=" + x.maintenance_log_id; dd.appendChild(a); dl.appendChild(dd); }
       unitLink(dl, x);
       S.fact(dl, "Last updated", S.when(x.updated_at));
       c.appendChild(dl); d.appendChild(c); window.scrollTo(0, 0);
     });
   }
 
+  function sumTable(title, keyFn, labelFn, sortFn) {
+    var g = {}, tot = 0, n = 0;
+    st.rows.forEach(function (x) {
+      var k = keyFn(x) || "(not set)"; g[k] = g[k] || { n: 0, c: 0, q: 0 }; g[k].n++;
+      if (x.entry_type === "quote") g[k].q++; else if (counted(x)) { g[k].c += costOf(x); tot += costOf(x); }
+      n++;
+    });
+    var card = el("div", "card"); card.appendChild(el("h2", null, title));
+    var t = el("table", "rr"), hd = el("tr");
+    ["", "Entries", "Quotes (not costs)", "Documented cost"].forEach(function (h) { hd.appendChild(el("th", null, h)); }); t.appendChild(hd);
+    Object.keys(g).sort(sortFn || function (a, b) { return g[b].c - g[a].c; }).forEach(function (k) {
+      var tr = el("tr"); tr.appendChild(el("td", null, labelFn ? labelFn(k) : k)); tr.appendChild(el("td", null, String(g[k].n))); tr.appendChild(el("td", null, String(g[k].q))); tr.appendChild(el("td", null, S.money(g[k].c))); t.appendChild(tr);
+    });
+    var tr2 = el("tr"); tr2.appendChild(el("th", null, "Total")); tr2.appendChild(el("th", null, String(n))); tr2.appendChild(el("th", null, "")); tr2.appendChild(el("th", null, S.money(tot))); t.appendChild(tr2);
+    var wrap = el("div", "tablewrap"); wrap.appendChild(t); card.appendChild(wrap); return card;
+  }
+  function renderSummary() {
+    var h = $("sumbody"); h.textContent = "";
+    h.appendChild(el("p", "hint", "Owner only. Documented invoice and bill amounts from QuickBooks and vendor invoices. Quotes and entries with no amount add nothing."));
+    h.appendChild(sumTable("By category", function (x) { return x.category; }, function (k) { return lab(CAT, k); }));
+    h.appendChild(sumTable("By property", function (x) { return propName(x.property_id); }));
+    h.appendChild(sumTable("By year", function (x) { return (x.entry_date || "").slice(0, 4); }, null, function (a, b) { return b.localeCompare(a); }));
+  }
   function setTab(t) {
+    if (t === "sum" && !st.owner) t = "log";
     st.tab = t; $("detailview").hidden = true; $("tabs").hidden = false;
-    $("listview").hidden = t !== "log"; $("eqview").hidden = t !== "eq";
+    $("listview").hidden = t !== "log"; $("eqview").hidden = t !== "eq"; $("sumview").hidden = t !== "sum";
     $("tab-log").setAttribute("aria-selected", t === "log" ? "true" : "false"); $("tab-eq").setAttribute("aria-selected", t === "eq" ? "true" : "false");
-    $("tab-log").className = "btn " + (t === "log" ? "btn-primary" : "btn-ghost"); $("tab-eq").className = "btn " + (t === "eq" ? "btn-primary" : "btn-ghost");
-    if (t === "log") render(); else renderEq();
+    $("tab-log").className = "btn " + (t === "log" ? "btn-primary" : "btn-ghost"); $("tab-eq").className = "btn " + (t === "eq" ? "btn-primary" : "btn-ghost"); $("tab-sum").className = "btn " + (t === "sum" ? "btn-primary" : "btn-ghost");
+    if (t === "log") render(); else if (t === "eq") renderEq(); else renderSummary();
   }
   function route() {
     var h = location.hash.replace(/^#/, "");
@@ -364,12 +420,17 @@
     if (h.indexOf("q=") === 0) return openEq(h.slice(2));
     if (h === "new") return st.canWrite ? openForm("log", null) : (location.hash = "");
     if (h === "newequipment") return st.canWrite ? openForm("eq", null) : (location.hash = "equipment");
-    setTab(h === "equipment" ? "eq" : "log");
+    setTab(h === "equipment" ? "eq" : h === "summary" ? "sum" : "log");
   }
 
   S.gate(["admin", "manager", "maintenance", "finance"]).then(function (me) {
     if (!me) return;
-    st.me = me; st.canWrite = ["admin", "manager", "maintenance"].indexOf(me.role) >= 0; st.isAdmin = me.role === "admin";
+    return sb.rpc("is_owner").then(function (o) { st.owner = o && o.data === true; return me; });
+  }).then(function (me) {
+    if (!me) return;
+    st.me = me;
+    $("tab-sum").hidden = !st.owner;
+    $("tab-sum").addEventListener("click", function () { go("summary"); }); st.canWrite = ["admin", "manager", "maintenance"].indexOf(me.role) >= 0; st.isAdmin = me.role === "admin";
     $("newentry").hidden = !st.canWrite; $("neweq").hidden = !st.canWrite;
     $("newentry").addEventListener("click", function () { location.hash = "new"; });
     $("neweq").addEventListener("click", function () { location.hash = "newequipment"; });
