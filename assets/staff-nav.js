@@ -14,6 +14,8 @@
     { id: "tab-tours", label: "Showings", href: "tours/", roles: ["admin", "manager"] },
     { id: "tab-leases", label: "Lease signing", href: "leases/", roles: ["admin", "manager"] },
     { id: "tab-wo", label: "Work orders", href: "work-orders/", roles: ["admin", "manager", "maintenance", "finance"] },
+    { id: "tab-plant", label: "Plant log", href: "plant-log/", roles: ["admin", "manager", "maintenance", "finance"] },
+    { id: "tab-plog", label: "Property log", href: "property-log/", roles: ["admin", "manager", "maintenance", "finance"] },
     { id: "tab-rr", label: "Rent roll", href: "rent-roll/", roles: ["admin", "manager", "finance"] },
     { id: "tab-pay", label: "Payments", href: "payments/", roles: ["admin", "manager", "finance"] },
     { id: "tab-acct", label: "Accounting", href: "accounting/", roles: ["admin", "manager", "finance"] }
