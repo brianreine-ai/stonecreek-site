@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maintenance log | Stone Creek Apartments staff</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#1d4f91">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://dqgvhwyqsyzgwojsnhhd.supabase.co; connect-src 'self' https://dqgvhwyqsyzgwojsnhhd.supabase.co; base-uri 'self'; form-action 'self'">
+<link rel="icon" href="../../favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="../../assets/favicon-32.png">
+<link rel="apple-touch-icon" href="../../apple-touch-icon.png">
+<link rel="stylesheet" href="../../assets/forms.css">
+<link rel="stylesheet" href="../../assets/staff.css">
+<link rel="stylesheet" href="../../assets/rentroll.css">
+<link rel="stylesheet" href="../../assets/pms.css">
+</head>
+<body>
+<header>
+ <div class="wrap">
+  <a href="../../" aria-label="Stone Creek Apartments home"><img src="../../assets/logo.jpg" alt="Stone Creek Apartments logo" width="409" height="152"></a>
+  <div class="who" id="who" hidden><span id="whoname"></span> <a class="btn btn-ghost" href="../">Office</a></div>
+ </div>
+</header>
+
+<main class="wrap wide rr-wide">
+ <div id="loading" class="lead">Loading...</div>
+ <section id="needsignin" hidden><h1>Maintenance log</h1><div class="box warn">Please sign in on the <a href="../">staff page</a> first, then come back here.</div></section>
+ <section id="nostaff" hidden><h1>Maintenance log</h1><div class="box warn">This login does not have access to this page. Ask the office manager.</div></section>
+ <section id="app" hidden>
+  <nav id="staffnav"></nav>
+  <h1>Maintenance and equipment log</h1>
+  <div class="toolbar" id="tabs" role="tablist">
+   <button type="button" class="btn btn-primary" id="tab-log" role="tab" aria-selected="true">Maintenance log</button>
+   <button type="button" class="btn btn-ghost" id="tab-eq" role="tab" aria-selected="false">Equipment register</button>
+  </div>
+  <div id="listview">
+   <div class="toolbar">
+    <label for="q" class="lab">Search</label><input type="search" id="q" placeholder="Unit (412-08), vendor, invoice, work..." autocomplete="off">
+    <label for="fprop" class="lab">Property</label><select id="fprop"><option value="">All</option></select>
+    <label for="fcat" class="lab">Category</label><select id="fcat"><option value="">All</option></select>
+    <label for="ftype" class="lab">Type</label><select id="ftype"><option value="">All</option></select>
+    <label for="fyear" class="lab">Year</label><select id="fyear"><option value="">All</option></select>
+    <label for="fstatus" class="lab">Show</label>
+    <select id="fstatus"><option value="all">All</option><option value="attention">Open, scheduled or in progress</option><option value="done">Done</option><option value="considering">Considering</option><option value="info">Record only</option><option value="cancelled">Cancelled</option></select>
+    <button type="button" class="btn btn-primary" id="newentry">New entry</button>
+    <button type="button" class="btn btn-ghost" id="refresh">Refresh</button>
+   </div>
+   <div id="kpis" class="kpis"></div>
+   <div id="listmsg" class="hint" aria-live="polite"></div>
+   <ul id="list" class="list"></ul>
+   <button type="button" class="btn btn-ghost" id="more" hidden>Show more</button>
+  </div>
+  <div id="eqview" hidden>
+   <div class="toolbar">
+    <label for="eq" class="lab">Search</label><input type="search" id="eq" placeholder="Unit, make, model, serial..." autocomplete="off">
+    <label for="efprop" class="lab">Property</label><select id="efprop"><option value="">All</option></select>
+    <label for="eftype" class="lab">Equipment</label><select id="eftype"><option value="">All</option></select>
+    <label for="efstatus" class="lab">Status</label><select id="efstatus"><option value="">All</option></select>
+    <button type="button" class="btn btn-primary" id="neweq">Add equipment</button>
+    <button type="button" class="btn btn-ghost" id="erefresh">Refresh</button>
+   </div>
+   <div id="ekpis" class="kpis"></div>
+   <div id="elistmsg" class="hint" aria-live="polite"></div>
+   <ul id="elist" class="list"></ul>
+   <button type="button" class="btn btn-ghost" id="emore" hidden>Show more</button>
+  </div>
+  <div id="detailview" hidden>
+   <button type="button" class="small-btn" id="back">&larr; Back</button>
+   <div id="detail"></div>
+  </div>
+ </section>
+</main>
+
+<footer><div class="wrap wide">Staff area. Resident information is private. Never type Social Security, bank or card numbers anywhere.</div></footer>
+
+<script src="../../assets/config.js"></script>
+<script src="../../assets/vendor/supabase-js-2.120.0.umd.js"></script>
+<script src="../../assets/sc-common.js"></script>
+<script src="../../assets/staff-nav.js"></script>
+<script src="../../assets/maint-log.js"></script>
+</body>
+</html>
