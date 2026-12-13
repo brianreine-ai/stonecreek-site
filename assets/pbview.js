@@ -46,6 +46,20 @@
   function table(name, cols, order) {
     return fetchAll(function (a, b) { var q = SC.sb.from(name).select(cols || "*"); if (order) q = q.order(order, { ascending: false }); return q.range(a, b); });
   }
+  // newest report among several kinds (e.g. the Dec 13 A140 "lease_expirations" beats the older "expirations")
+  function latestAny(kinds) {
+    return Promise.all(kinds.map(latest)).then(function (reps) {
+      return reps.filter(Boolean).sort(function (a, b) { return String(b.as_of).localeCompare(String(a.as_of)) || String(b.file_name).localeCompare(String(a.file_name)); })[0] || null;
+    });
+  }
+  function fromAny(kinds, cols, filter, xform) {
+    return function () {
+      return latestAny(kinds).then(function (rep) {
+        if (!rep) return { rows: [], cols: cols, rep: null };
+        return rowsOf(rep, rep.kind).then(function (rows) { if (xform) rows = rows.map(xform); return { rows: filter ? rows.filter(filter) : rows, cols: cols, rep: rep }; });
+      });
+    };
+  }
   // a tab that shows the latest report of a kind
   function fromLatest(kind, cols, filter, rowKind) {
     return function () {
@@ -63,6 +77,7 @@
   function C(k, l, t) { return { k: k, l: l, t: t || "text" }; }
   var UNIT = C("unit", "Unit", "unit");
   function val(r, k) {
+    if (k.indexOf("|") > 0) { var alts = k.split("|"); for (var i = 0; i < alts.length; i++) { var v1 = val(r, alts[i]); if (v1 != null && v1 !== "") return v1; } return null; }
     if (k === "unit") return r.unit_key || (r.data && r.data.unit_text) || r.unit_text || "";
     if (k.indexOf("data.") === 0) { var v = r.data; k.slice(5).split(".").forEach(function (p) { v = v == null ? null : v[p]; }); return v; }
     return r[k];
@@ -214,11 +229,33 @@
   // ---------- pages ----------
   var RR = [UNIT, C("data.unit_type", "Type"), C("resident", "Resident"), C("data.lease_start", "Lease start", "date"), C("data.lease_end", "Lease end", "date"),
             C("data.market_rent", "Market rent", "money"), C("data.lease_rent", "Lease rent", "money"), C("data.deposits_held", "Deposits held", "money"), C("data.balance", "Balance", "money")];
-  var EXP = [C("data.group_month", "Month"), UNIT, C("resident", "Resident"), C("data.lease_start", "Lease start", "date"), C("data.lease_end", "Lease end", "date"),
-             C("data.planned_move_out", "Planned move-out", "date"), C("data.move_out_date", "Move-out", "date"), C("data.renewal_date", "Renewal", "date"),
+  var EXP = [C("data.month|data.group_month", "Month"), UNIT, C("resident", "Resident"), C("data.lease_start", "Lease start", "date"), C("data.lease_end", "Lease end", "date"),
+             C("data.move_out_planned|data.planned_move_out", "Planned move-out", "date"), C("data.move_out_date", "Move-out", "date"), C("data.renewal_date", "Renewal", "date"),
              C("data.lease_rent", "Lease rent", "money"), C("data.market_rent", "Market rent", "money"), C("data.loss_to_lease", "Loss to lease", "money"),
-             C("data.prior_change_date", "Last change", "date"), C("data.prior_amount", "Previous rent", "money")];
+             C("data.prev_change_date|data.prior_change_date", "Last change", "date"), C("data.prev_amount|data.prior_amount", "Previous rent", "money")];
+  var EXPK = ["lease_expirations", "expirations"];
+  function planned(r) { return r.data.move_out_planned || r.data.planned_move_out || r.data.move_out_date; }
   function daysBetween(a, b) { return Math.round((new Date(b) - new Date(a)) / 864e5); }
+  // Dec 13 batch: delinquency, aging, account status, tenant lists, lease activity
+  function sum(rows, k) { var t = 0; rows.forEach(function (r) { t += Number(val(r, k)) || 0; }); return Math.round(t * 100) / 100; }
+  var DELQ = [UNIT, C("resident", "Tenant"), C("data.status", "Status"), C("data.b30", "0-30", "money"), C("data.b60", "31-60", "money"), C("data.b90", "61-90", "money"),
+              C("data.b90plus", "Over 90", "money"), C("data.total", "Total owed", "money"), C("data.comment", "Comment", "wrap")];
+  var DELQP = [UNIT, C("resident", "Tenant"), C("data.status", "Status"), C("data.b30", "0-30", "money"), C("data.b60", "31-60", "money"), C("data.b90", "61-90", "money"),
+               C("data.b90plus", "Over 90", "money"), C("data.prepaid", "Prepaid", "money"), C("data.total", "Net balance", "money"), C("data.comment", "Comment", "wrap")];
+  var AGE = [UNIT, C("resident", "Tenant"), C("data.account_type", "Account"), C("data.date", "Charge date", "date"), C("data.transaction", "Charge"), C("data.amount", "Charge amount", "money"),
+             C("data.paid_on_item", "Paid on it", "money"), C("data.unpaid", "Still owed", "money"), C("data.bucket_label", "Age")];
+  var BUCKET = { b0_30: "0-30 days", b31_60: "31-60 days", b61_90: "61-90 days", b90plus: "Over 90 days" };
+  function ageX(r) { var d = Object.assign({}, r.data); d.bucket_label = BUCKET[d.bucket] || d.bucket; return Object.assign({}, r, { data: d }); }
+  var ACCT = [UNIT, C("resident", "Tenant"), C("data.lease_start", "Lease start", "date"), C("data.lease_end", "Lease end", "date"), C("data.starting_balance", "Starting balance", "money"),
+              C("data.charges", "Charges", "money"), C("data.payments", "Payments", "money"), C("data.ending_balance", "Ending balance", "money"), C("data.rent_due", "Rent due lines", "money")];
+  var RRC = [UNIT, C("data.unit_type", "Type"), C("data.primary_resident", "Resident"), C("data.market_rent", "Market rent", "money"), C("data.rent_due", "Rent due", "money"),
+             C("data.credits_total", "Credits", "money"), C("data.lease_rent", "Net monthly rent", "money"), C("data.balance", "Balance", "money")];
+  function actX(r) { var d = Object.assign({}, r.data), a = d.dates || [], m = d.amounts || []; d.d1 = a[0]; d.d2 = a[1]; d.d3 = a[2]; d.market = m[0]; d.lease = m[1]; return Object.assign({}, r, { data: d }); }
+  function act(sections) { return function (r) { return sections.indexOf(r.data.section) >= 0; }; }
+  var ACT_IN = [UNIT, C("resident", "Tenant"), C("data.d1", "Starts", "date"), C("data.d2", "Ends", "date"), C("data.market", "Market", "money"), C("data.lease", "Lease rent", "money"), C("data.deposits_held", "Deposits held", "money"), C("data.balance", "Balance", "money")];
+  var ACT_OUT = [UNIT, C("resident", "Tenant"), C("data.section", "Type"), C("data.d1", "Notice given", "date"), C("data.d2", "Move-out", "date"), C("data.lease", "Lease rent", "money"), C("data.deposits_held", "Deposits held", "money"), C("data.balance", "Balance", "money")];
+  var ACT_TR = [UNIT, C("resident", "Tenant"), C("data.d1", "Starts", "date"), C("data.d2", "Ends", "date"), C("data.lease", "Lease rent", "money"), C("data.deposits_held", "Deposits held", "money"), C("data.balance", "Balance", "money")];
+  var ACT_RN = [UNIT, C("resident", "Tenant"), C("data.d1", "Lease start", "date"), C("data.d2", "Prior end", "date"), C("data.d3", "New end", "date"), C("data.deposits_held", "Deposits held", "money"), C("data.balance", "Balance", "money")];
   var PAGES = {
     receipts: { owner: false, tabs: [
       { id: "receipts", label: "Receipts by unit", empty: "Needs the PropertyBoss receipts / payment register export.",
@@ -235,18 +272,27 @@
         load: fromLatest("receipts_by_charge", [C("data.community", "Community"), C("data.txn_name", "Charge"), C("data.building", "Building"), C("data.applied_at_close", "Applied at close", "money"), C("data.applied_as_of", "Applied as of", "money")]) }
     ] },
     moves: { owner: false, tabs: [
-      { id: "moves", label: "Move-ins and move-outs", empty: "Needs the PropertyBoss move-in / move-out report.", load: fromKind("moves") },
+      { id: "movein", label: "Move-ins", note: "PropertyBoss Lease Activity (A110): move-ins 1/1/2025 to the report date.", empty: "Needs the PropertyBoss Lease Activity (A110) export.",
+        load: fromAny(["lease_activity"], ACT_IN, act(["Move-Ins"]), actX), kpis: function (res) { kpis([["Move-ins", String(res.rows.length)], ["Deposits held", SC.money(sum(res.rows, "data.deposits_held"))]]); } },
+      { id: "moveout", label: "Move-outs", note: "A110: move-outs, evictions and skips, with the deposit held and balance at move-out.", empty: "Needs the PropertyBoss Lease Activity (A110) export.",
+        load: fromAny(["lease_activity"], ACT_OUT, act(["Move-Outs", "Evicted", "Skipped"]), actX), kpis: function (res) { kpis([["Move-outs", String(res.rows.length)], ["Balance owed at move-out", SC.money(sum(res.rows, "data.balance"))]]); } },
+      { id: "transfers", label: "Transfers", empty: "Needs the PropertyBoss Lease Activity (A110) export.", load: fromAny(["lease_activity"], ACT_TR, act(["Transfers"]), actX) },
+      { id: "renewed", label: "Renewals done", empty: "Needs the PropertyBoss Lease Activity (A110) export.", load: fromAny(["lease_activity"], ACT_RN, act(["Renewals"]), actX) },
+      { id: "notices2", label: "Notices given", empty: "Needs the PropertyBoss Lease Activity (A110) export.", load: fromAny(["lease_activity"], ACT_OUT, act(["Notices Given in Period"]), actX) },
+      { id: "affordable", label: "Affordable moves (C232)", empty: "No affordable-housing move-ins or move-outs from 1/1/2025 to 12/13/2026 (the PropertyBoss report C232 is empty).",
+        load: fromAny(["affordable_moves"], [UNIT, C("data.section", "Type")]) },
+      { id: "moves", label: "Other move report", empty: "Needs the PropertyBoss move-in / move-out report.", load: fromKind("moves") },
       { id: "planned", label: "Planned move-outs", note: "From the latest lease expiration list (A140): units with a planned or actual move-out date.",
         empty: "Needs the PropertyBoss lease expiration (A140) export.",
-        load: fromLatest("expirations", EXP, function (r) { return r.data.planned_move_out || r.data.move_out_date; }) },
+        load: fromAny(EXPK, EXP, planned) },
       { id: "recent", label: "Recent move-ins", note: "From the latest rent roll: leases that started in the 90 days before the report date.", empty: "Needs the PropertyBoss rent roll (A410) export.",
         load: function () { return fromLatest("rent_roll", RR)().then(function (res) { if (res.rep) res.rows = res.rows.filter(function (r) { var d = r.data.lease_start; return d && daysBetween(d, res.rep.as_of) >= 0 && daysBetween(d, res.rep.as_of) <= 90; }); return res; }); } }
     ] },
     leases: { owner: false, tabs: [
-      { id: "expirations", label: "Lease expirations", empty: "Needs the PropertyBoss lease expiration (A140) export.", load: fromLatest("expirations", EXP),
+      { id: "expirations", label: "Lease expirations", empty: "Needs the PropertyBoss lease expiration (A140) export.", load: fromAny(EXPK, EXP),
         kpis: function (res) { var soon = 0, rep = res.rep; res.rows.forEach(function (r) { if (rep && r.data.lease_end && daysBetween(rep.as_of, r.data.lease_end) <= 60) soon++; }); kpis([["Leases on list", String(res.rows.length)], ["End within 60 days of report", String(soon)], ["With a renewal date", String(res.rows.filter(function (r) { return r.data.renewal_date; }).length)]]); } },
       { id: "renewals", label: "Renewals", note: "Leases on the expiration list that have a renewal date.", empty: "Needs the PropertyBoss lease expiration (A140) export.",
-        load: fromLatest("expirations", EXP, function (r) { return r.data.renewal_date; }) },
+        load: fromAny(EXPK, EXP, function (r) { return r.data.renewal_date; }) },
       { id: "notices", label: "Notices", empty: "Needs the PropertyBoss notices / renewal letters report.", load: fromKind("notices") },
       { id: "listing", label: "Current lease listing", empty: "Needs the PropertyBoss Current Lease Listing (A158) export.",
         note: "Names only here; phones and emails are on Tenants and the unit page for the office manager and admins.",
@@ -263,6 +309,23 @@
         load: fromLatest("community_status", [C("data.section", "Section"), C("data.metric", "Measure"), C("data.value", "Value"), C("data.pct", "Percent / note"), C("data.detail", "Detail", "wrap")]) }
     ] },
     more: { owner: false, tabs: [
+      { id: "delinq", label: "Delinquent rent (A511)", note: "Rent owed past due, by tenant, with the age of the debt.", empty: "Needs the PropertyBoss Delinquent Rent (A511) export.",
+        load: fromAny(["delinquents"], DELQ), kpis: function (res) { kpis([["Accounts", String(res.rows.length)], ["Rent owed", SC.money(sum(res.rows, "data.total"))], ["0-30", SC.money(sum(res.rows, "data.b30"))], ["31-60", SC.money(sum(res.rows, "data.b60"))], ["61-90", SC.money(sum(res.rows, "data.b90"))], ["Over 90", SC.money(sum(res.rows, "data.b90plus"))]]); } },
+      { id: "delinqpre", label: "Delinquents and prepaids (A510)", note: "Everyone who owes money (current, past, collections) and everyone who has paid ahead.", empty: "Needs the PropertyBoss Delinquents and Prepaids (A510) export.",
+        load: fromAny(["delinquents_prepaids"], DELQP), kpis: function (res) { var owed = 0, pre = 0; res.rows.forEach(function (r) { var t = Number(r.data.b30 || 0) + Number(r.data.b60 || 0) + Number(r.data.b90 || 0) + Number(r.data.b90plus || 0); owed += t; pre += Number(r.data.prepaid) || 0; }); kpis([["Accounts", String(res.rows.length)], ["Owed", SC.money(owed)], ["Prepaid", SC.money(pre)], ["Net", SC.money(owed + pre)]]); } },
+      { id: "lateaging", label: "Late payment aging (A180)", note: "Every unpaid charge, with its age. Totals tie to the delinquents report.", empty: "Needs the PropertyBoss Late Payment Aging (A180) export.",
+        load: fromAny(["aging_items"], AGE, null, ageX), kpis: function (res) { var b = {}; res.rows.forEach(function (r) { b[r.data.bucket] = (b[r.data.bucket] || 0) + (Number(r.data.unpaid) || 0); }); kpis([["0-30 days", SC.money(b.b0_30 || 0)], ["31-60", SC.money(b.b31_60 || 0)], ["61-90", SC.money(b.b61_90 || 0)], ["Over 90", SC.money(b.b90plus || 0)], ["Total owed", SC.money(sum(res.rows, "data.unpaid"))]]); } },
+      { id: "opentx", label: "Open transactions (A574)", empty: "Needs the PropertyBoss Open Transactions (A574) export.",
+        load: fromAny(["open_transactions"], [C("data.date", "Date", "date"), UNIT, C("data.primary", "Account", "wrap"), C("data.account_type", "Type"), C("data.transaction", "Item"), C("data.open_charge", "Open charge", "money"), C("data.open_payment", "Open payment", "money")]),
+        kpis: function (res) { kpis([["Open charges", SC.money(sum(res.rows, "data.open_charge"))], ["Open payments", SC.money(sum(res.rows, "data.open_payment"))], ["Net", SC.money(sum(res.rows, "data.open_charge") + sum(res.rows, "data.open_payment"))]]); } },
+      { id: "acctstatus", label: "Account status this month (A152)", note: "Charges and payments per lease for the month so far.", empty: "Needs the PropertyBoss Lease Account Status (A152) export.",
+        load: fromAny(["lease_account_status"], ACCT), kpis: function (res) { kpis([["Accounts", String(res.rows.length)], ["Charges", SC.money(sum(res.rows, "data.charges"))], ["Payments", SC.money(sum(res.rows, "data.payments"))], ["Ending balances", SC.money(sum(res.rows, "data.ending_balance"))]]); } },
+      { id: "rrcharges", label: "Rent roll charges and credits (A412)", empty: "Needs the PropertyBoss Rent Roll Charges and Credits (A412) export.",
+        load: fromAny(["rent_roll_charges"], RRC), kpis: function (res) { kpis([["Units", String(res.rows.length)], ["Net monthly rent", SC.money(sum(res.rows, "data.lease_rent"))], ["Balances", SC.money(sum(res.rows, "data.balance"))]]); } },
+      { id: "tenantlist", label: "Tenant list (A490)", note: "Names, lease start and monthly total only. Phones, employers and comments stay in PropertyBoss.", empty: "Needs the PropertyBoss Tenant List (A490) export.",
+        load: fromAny(["tenant_list", "resident_list"], [UNIT, C("resident", "Name"), C("data.co_occupant", "Other occupant", "bool"), C("data.lease_start", "Lease start", "date"), C("data.total_charges", "Monthly total", "money"), C("data.move_in_amount", "Move-in amount", "money")]) },
+      { id: "reschg", label: "Charges per resident (A492)", empty: "Needs the PropertyBoss Resident List With Charges (A492) export.",
+        load: fromAny(["resident_charges"], [UNIT, C("resident", "Name"), C("data.lease_start", "Lease start", "date"), C("data.charges", "Charges", "names"), C("data.total", "Total", "money")]) },
       { id: "rentroll", label: "Rent roll", empty: "Needs the PropertyBoss rent roll (A410) export.", load: fromLatest("rent_roll", RR) },
       { id: "rrrec", label: "Rent roll with repeating charges", empty: "Needs the PropertyBoss A411 export.",
         load: fromLatest("rent_roll_recurring", [UNIT, C("data.unit_type", "Type"), C("resident", "Resident"), C("data.sqft", "Sq ft", "num"), C("data.market_rent", "Market rent", "money"), C("data.lease_rent", "Lease rent", "money"), C("data.other_recurring", "Other repeating", "money"), C("data.total_rent", "Total", "money"), C("data.lease_start", "Lease start", "date"), C("data.lease_end", "Lease end", "date")]) },
@@ -299,6 +362,17 @@
       { id: "bank", label: "Bank deposits", view: "acct_bank_deposits", empty: "Needs the PropertyBoss bank deposit / reconciliation export." },
       { id: "is", label: "Income statement", view: "acct_income_statement", empty: "Needs the PropertyBoss income statement export." },
       { id: "budget", label: "Budget vs actual", view: "acct_budget", empty: "Needs the PropertyBoss budget vs actual export." },
+      { id: "collections", label: "Collections (A530)", note: "Owner only. Year-to-date rent charged, collected and owed per tenant, plus security deposits.", empty: "Needs the PropertyBoss Collections and Deposits Activity (A530) export.",
+        load: fromAny(["collections_activity"], [UNIT, C("resident", "Tenant"), C("data.account_type", "Type"), C("data.prior_due", "Owed at start", "money"), C("data.rent_charges", "Rent charged", "money"), C("data.other_charges", "Other charges", "money"),
+          C("data.payments", "Payments", "money"), C("data.other_credits", "Other credits", "money"), C("data.balance_due", "Owed now", "money"), C("data.prepaid", "Prepaid", "money"), C("data.sd_ending", "Deposits held", "money")]),
+        kpis: function (res) { kpis([["Rent charged", SC.money(sum(res.rows, "data.rent_charges"))], ["Payments", SC.money(sum(res.rows, "data.payments"))], ["Owed now", SC.money(sum(res.rows, "data.balance_due"))], ["Prepaid", SC.money(sum(res.rows, "data.prepaid"))], ["Deposits held", SC.money(sum(res.rows, "data.sd_ending"))]]); } },
+      { id: "consol", label: "Activity check (A590)", note: "Owner only. PropertyBoss compares its own reports against each other; every difference should be $0.00.", empty: "Needs the PropertyBoss Activity Consolidation (A590) export.",
+        load: fromAny(["activity_consolidation"], [C("data.name", "Measure", "wrap"), C("data.a530_value", "Collections report", "money"), C("data.comparative_name", "Compared with", "wrap"), C("data.comparative_value", "Value", "money"), C("data.difference", "Difference", "money")]) },
+      { id: "depact", label: "Deposit activity (A170)", note: "Owner only. Security deposits paid in and returned.", empty: "Needs the PropertyBoss Monthly Security Deposit Activity (A170) export.",
+        load: fromAny(["deposit_activity"], [C("data.section", "Type"), C("data.paid_date", "Date", "date"), UNIT, C("data.tenant", "Tenant"), C("data.deposit_type", "Deposit"), C("data.amount", "Amount", "money"), C("data.txn_name", "How"), C("data.batch", "Batch")]),
+        kpis: function (res) { var p = 0, r = 0; res.rows.forEach(function (x) { var a = Number(x.data.amount) || 0; if (x.data.section === "return") r += a; else p += a; }); kpis([["Paid in", SC.money(p)], ["Returned", SC.money(r)], ["Net held change", SC.money(p + r)]]); } },
+      { id: "autopost", label: "Autopost log (A111)", note: "Owner only. What PropertyBoss posted automatically in the last 60 days (rent charges, payments, discounts, fees).", empty: "Needs the PropertyBoss Autopost Transaction Log (A111) export.",
+        load: fromAny(["autopost_log"], [C("data.changed", "Posted", "date"), C("data.transaction", "Transaction"), C("data.level", "Level"), UNIT, C("data.txn_date", "Transaction date", "date"), C("data.amount", "Amount", "money")]) },
       library("owner")
     ] }
   };

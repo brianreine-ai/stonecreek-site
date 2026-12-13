@@ -134,7 +134,8 @@ def parse_a410(text):
     p = Parsed("rent_roll", "A410", "Rent Roll"); header_dates(text, p)
     cur = None
     for pg in pages(text):
-        lines = pg.split("\n"); hdr = [l for l in lines if re.search(r"Unit Type|Market|Footage|Starts|Held", l)]
+        lines = [re.sub(r"([A-Za-z\)])(\d{1,2}/\d{1,2}/\d{4})", lambda m_: m_.group(1) + " " + m_.group(2), l) for l in pg.split("\n")]   # name and date can touch in the PDF text
+        hdr = [l for l in lines if re.search(r"Unit Type|Market|Footage|Starts|Held", l)]
         anc = anchors(hdr, {"start": r"Starts", "end": r"Lease Ends", "market": r"Market", "rent": r"Lease\s+Rent|(?<=\s)Rent(?=\s+Held)|Rent\s*$",
                             "dep": r"Deposits|Held", "bal": r"Balance", "sqft": r"Square|Footage", "cost": r"Cost|/SF"})
         # second "Rent" header (lease rent) sits after Market Rent
@@ -166,6 +167,7 @@ def parse_a410(text):
             dates = sorted(dates, key=lambda t: t[2])
             dcols = {"start": dates[0][1], "end": dates[1][1]} if len(dates) >= 2 else assign(dates, anc, ["start", "end"], "start")
             vac = "Vacant" in words
+            if vac: dcols = {"start": None, "end": None}
             ut, res = (words.split(" Vacant")[0].strip(), None) if vac else split_type_name(words)
             p.rows.append({"bld": b, "unit": un, "unit_key": ukey(b, un) if un is not None else None, "unit_text": ln[:e].strip(),
                            "unit_type": ut, "primary_resident": res, "vacant": vac, "sqft": int(sq[0][1].replace(",", "")) if sq else None,
@@ -189,6 +191,7 @@ def split_type_name(words):
     w = words.strip()
     for t in sorted(TYPES, key=len, reverse=True):
         if w.startswith(t): return t, w[len(t):].strip() or None
+    if re.match(r"^[^,]+,\s", w): return None, w   # no unit type printed: the text is the tenant name (Surname, First)
     m = re.match(r"^(\S+)\s+(.*)$", w)
     return (m.group(1), m.group(2)) if m else (None, w or None)
 
@@ -583,8 +586,18 @@ DETECT = [
     ("A135", r"Community Vacancy Report", parse_a135),
 ]
 
-def detect_pdf(text):
+# parsers for later export batches live in pb_pdf2.py (loaded on first use so either module can be imported first)
+def all_detect():
+    import pb_pdf2
+    return pb_pdf2.DETECT2 + DETECT   # newer parsers win
+
+def detect_pdf(text, code_hint=None):
+    """Find the parser: by the code in the file name / index.csv first, then by title or code in the page header."""
+    table = all_detect()
+    if code_hint:
+        for code, _, fn in table:
+            if code == code_hint: return code, fn
     head = text[:6000]
-    for code, title_rx, fn in DETECT:
+    for code, title_rx, fn in table:
         if re.search(title_rx, head) or re.search(r"\b" + code + r"\b", head[:2500]): return code, fn
     return None, None

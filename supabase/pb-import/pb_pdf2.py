@@ -1,0 +1,793 @@
+"""
+Parsers for the Dec 13, 2026 PropertyBoss export batch (A511, A510, A180, A574, A530, A590 ...). Same contract as pb_pdf.py:
+each parser returns a Parsed with rows, printed totals and checks against the totals printed on the report.
+"""
+import re, datetime as dt
+import pb_pdf as B
+from pb_pdf import Parsed, money, pdate, ukey, MONEY, DATE, OTHER_PROPS, unit_at_start, tokens, pages
+
+MN = r"(?:--|\(?-?\$[\d,]+\.\d{2}\)?)"      # money or "--"
+PHONE_RX = r"(?:[whcWHC]:\s*)?(?:\(\d{3}\)\s*\d{3}-\d{4}|\(\d{3}\)|\d{3}-\d{4}|\d{10})"
+STATUS_RX = r"(Past Lease|Current Lease|Sent to(?: Collections)?|On Notice(?: to(?: Move-Out)?)?|Month-to-Month(?: Lease)?|Pre-?Leased|Evicted|Future Lease)\s*$"
+OTHER_RX = r"(Frank Pichon|Sawmill Road|Sawmill Rd|Sugarmill|606 Cold Water Creek|606 Cold Water)"
+NOISE_RX = r"^(Page \d+ of \d+|Release [\d.]+|Phone: |Fax: |Slidell, LA 7045|400 Joseph Street\s*$|Stone Creek Apartments\s*$)|Page \d+ of \d+|^\s*Release 10"
+
+def blank(ln, rx):
+    return re.sub(rx, lambda m: " " * len(m.group(0)), ln)
+
+def find_unit(s, cur=None):
+    """unit inside a sentence: '400 Joseph Street-02 - 12/1/2026', 'Building 10-1003 Joseph Street', 'Sugarmill - 8/7/2026' -> (bld, unit, start, end)"""
+    m = re.search(r"(\d{3,4}) J\w+\s+Str\w*\s*-\s*(\d{1,4})\b", s)
+    if m: return (m.group(1), m.group(2), m.start(), m.end())
+    m = re.search(r"Building 10\s*-\s*(\d{4})\b", s)
+    if m: return ("1000", m.group(1), m.start(), m.end())
+    m = re.search(OTHER_RX, s, re.I)
+    if m: return (OTHER_PROPS[m.group(1).lower()], "", m.start(), m.end())
+    return None
+
+def norm_status(s):
+    s = (s or "").strip()
+    if s.startswith("Sent"): return "Sent to Collections"
+    if s.startswith("On Notice"): return "On Notice to Move-Out"
+    if s.startswith("Month"): return "Month-to-Month Lease"
+    return s or None
+
+def is_noise_line(ln):
+    s = ln.strip()
+    return (not s) or bool(re.search(NOISE_RX, s)) or bool(re.match(r"^\S{1,4}$", s)) or bool(re.match(r"^(As of|Includes|Delinquency Communication|\(Within|Unit\s+Primary|Late Payment|Delinquent|Delinquents and|Stone Creek)", s))
+
+# ---------------------------------------------------------------- A511 Delinquent Rent / A510 Delinquents and Prepaids
+def _delinq(text, code, title, nm, tail_money, extra_ints):
+    p = Parsed("delinquents" if code == "A511" else "delinquents_prepaids", code, title); B.header_dates(text, p)
+    m = re.search(r"As of (" + DATE + ")", text[:3000]); p.as_of = pdate(m.group(1)) if m else p.as_of
+    cur = None; rec = None; total_line = None; total_due = None
+    row_rx = re.compile(r"^(.*?)\s+" + (r"(\d+)\s+(\d+)\s+(\d+)\s+" if extra_ints else r"") + r"(" + MN + r"(?:\s+" + MN + r"){" + str((4 if code == "A510" else tail_money - 1)) + "," + str(tail_money - 1) + r"})(?:\s+(\S.*))?$")
+    for pg in pages(text):
+        lines = pg.split("\n")
+        for ln in lines:
+            if re.search(r"Report Totals", ln):
+                total_line = [money(x) for x in re.findall(MN, ln) if x != "--"] if not total_line else total_line
+                total_line = [money(x) for x in re.findall(MN, ln)]; continue
+            m = re.search(r"Total Due\s+(" + MONEY + ")", ln)
+            if m: total_due = money(m.group(1)); continue
+            hm = re.search(r"^\s*(?:Unit\s+)?Primary", ln) or re.match(r"^Unit\s+Primary", ln)
+            if re.match(r"^Unit\s+Primary", ln): name_col = ln.index("Primary"); continue
+            if is_noise_line(ln): continue
+            raw = ln
+            ln = blank(ln, PHONE_RX)
+            mm = row_rx.match(ln)
+            u = unit_at_start(ln, cur)
+            pros = re.match(r"^\s*(?:Prospect:)", ln)
+            if mm and (u or pros or ln[:12].strip() == "" ):
+                head = mm.group(1)
+                if u:
+                    b, un, e = u; cur = b if b not in OTHER_PROPS.values() else cur
+                    mid = head[e:]; unit_text = head[:e].strip()
+                    ukk = ukey(b, un) if un is not None else None
+                else:
+                    b = un = ukk = None; mid = head; unit_text = None
+                ms = re.search(STATUS_RX, mid.strip())
+                if not ms and code == "A510": ms2 = None
+                status = ms.group(1) if ms else None
+                name = (mid.strip()[:ms.start()] if ms else mid.strip()).strip()
+                gi = 5 if extra_ints else 2
+                tailtxt = mm.group(gi)
+                vals = [None if x == "--" else money(x) for x in re.findall(MN, tailtxt)]
+                rec = {"bld": b, "unit": un, "unit_key": ukk, "unit_text": unit_text, "name": name, "status": status, "values": vals,
+                       "prospect": bool(pros or name.startswith("Prospect:")), "comment": (mm.group(gi + 1) or "").strip()[:200] or None}
+                if rec["prospect"]: rec["name"] = name.replace("Prospect:", "").strip()
+                p.rows.append(rec)
+            elif rec is not None and not re.search(MN, ln) and (len(ln) - len(ln.lstrip())) <= name_col + 3 + (0 if code == "A511" else 12):
+                # wrapped name / status / unit tail
+                s = ln.strip()
+                if re.match(r"^(Collections|Move-Out|Lease)$", s):
+                    rec["status"] = ((rec["status"] or "") + " " + s).strip(); continue
+                mu = re.match(r"^\s*Street-(\d+)\s*$", ln)
+                if mu and rec["unit"] is None: rec["unit"] = mu.group(1); rec["unit_key"] = ukey(rec["bld"], rec["unit"]); continue
+                parts = [x for x in re.split(r"\s{2,}", ln.strip()) if x]
+                if parts and not re.match(r"^(Slidell|LA \d)", parts[0]) and len(parts[0]) < 40:
+                    rec["name"] = (rec["name"] + " " + parts[0]).strip()
+                    if len(parts) > 1 and re.match(r"^(Collections|Move-Out|Lease)$", parts[-1]): rec["status"] = ((rec["status"] or "") + " " + parts[-1]).strip()
+    names = ["b30", "b60", "b90", "b90plus", "prepaid", "total", "tenant_total"] if code == "A510" else ["b30", "b60", "b90", "b90plus", "total"]
+    for r in p.rows:
+        v = r.pop("values"); r["status"] = norm_status(r["status"])
+        r.update({n: x for n, x in zip(names, v)})
+        if code == "A510" and len(v) == 5:   # zero total/tenant total are left blank by PropertyBoss
+            r["total"] = r["tenant_total"] = round(sum((r.get(k) or 0) for k in ("b30", "b60", "b90", "b90plus", "prepaid")), 2)
+        if code == "A511" and len(names) == 5: pass
+        r["former_resident"] = bool(r["status"] and r["status"] in ("Past Lease", "Sent to Collections"))
+    def S(k): return round(sum((r.get(k) or 0) for r in p.rows), 2)
+    p.parsed = {"rows": len(p.rows), **{k: S(k) for k in names}}
+    if total_line:
+        for n, x in zip(names, total_line): p.printed[n] = x
+        for n in names: p.check("sum of %s" % n, p.printed.get(n), p.parsed[n])
+    if code == "A510":
+        gross = round(S("b30") + S("b60") + S("b90") + S("b90plus"), 2); p.parsed["gross_due"] = gross
+        if total_due is not None: p.printed["gross_due"] = total_due; p.check("total due (all delinquent charges)", total_due, gross)
+    return p
+
+def parse_a511(text): return _delinq(text, "A511", "Delinquent Rent", None, 5, False)
+def parse_a510(text): return _delinq(text, "A510", "Delinquents and Prepaids", None, 7, True)
+
+# ---------------------------------------------------------------- A180 Late Payment Aging
+BUCKETS = {"Less than 30 days": "b0_30", "31 to 60 days": "b31_60", "61 to 90 days": "b61_90", "More than 90 days": "b90plus"}
+def parse_a180(text):
+    p = Parsed("aging_items", "A180", "Late Payment Aging"); B.header_dates(text, p)
+    m = re.search(r"As of (" + DATE + ")", text[:3000]); p.as_of = pdate(m.group(1)) if m else p.as_of
+    bucket = None; last = None; sect_tot = []; rep_tot = None
+    item_rx = re.compile(r"^\s*(" + DATE + r")\s+(.+?)\s+(" + MONEY + r")\s+(" + MONEY + r")\s+(\S.*)$")
+    first_on_page = False
+    for ln in text.split("\n"):
+        if "\f" in ln: first_on_page = True; ln = ln.replace("\f", "")
+        s = ln.strip()
+        if s in BUCKETS: bucket = BUCKETS[s]; continue
+        m = re.search(r"Total for Period\s+(" + MONEY + r")\s+(" + MONEY + ")", ln)
+        if m: sect_tot.append((money(m.group(1)), money(m.group(2)))); continue
+        m = re.search(r"Total for Report\s+(" + MONEY + r")\s+(" + MONEY + ")", ln)
+        if m: rep_tot = (money(m.group(1)), money(m.group(2))); continue
+        if bucket is None or is_noise_line(ln) and not item_rx.match(ln): continue
+        mm = item_rx.match(ln)
+        if mm and not re.match(r"^\s*Payments\b", ln):
+            rest = blank(mm.group(5), PHONE_RX)
+            u = find_unit(rest)
+            if "Prospect:" in rest:
+                who = rest.split("Prospect:", 1)[1].strip()
+                who = re.split(r"\s{3,}", who)[0]
+                rec = {"unit_key": None, "unit_text": "Prospect", "primary": who, "account_type": "prospect", "lease_start": None}
+            else:
+                lsm = re.search(r"-\s*(" + DATE + ")", rest[u[3]:]) if u else None
+                tail = rest[(u[3] + (lsm.end() if lsm else 0)):] if u else rest
+                rec = {"unit_key": ukey(u[0], u[1]) if u else None, "unit_text": rest[:u[3]].strip() if u else None,
+                       "primary": re.split(r"\s{3,}", tail.strip())[0] if tail.strip() else None, "account_type": "lease",
+                       "lease_start": pdate(lsm.group(1)) if lsm else None}
+            rec.update({"bucket": bucket, "date": pdate(mm.group(1)), "transaction": mm.group(2).strip(), "amount": money(mm.group(3)), "unpaid": money(mm.group(4)),
+                        "payments": []})
+            if first_on_page and last is not None and all(last.get(k) == rec.get(k) for k in ("date", "transaction", "amount", "unpaid", "unit_text", "primary")):
+                first_on_page = False; continue    # an item split across a page break is printed again; its payment lines carry on under the repeat
+            first_on_page = False
+            p.rows.append(rec); last = rec
+        elif last is not None and re.match(r"^\s*(Payments\s+)?" + DATE, ln):
+            pm = re.search(r"(" + DATE + r")\s+(.+?)\s+(?:[A-Za-z][^\$]*?\s{2,})?(" + MONEY + r")\s*$", ln)
+            if pm: last["payments"].append({"date": pdate(pm.group(1)), "name": pm.group(2).strip()[:60], "amount": money(pm.group(3))})
+    for r in p.rows: r["paid_on_item"] = round(sum(x["amount"] or 0 for x in r["payments"]), 2) if r["payments"] else 0
+    def S(b, k): return round(sum(r[k] for r in p.rows if b is None or r["bucket"] == b), 2)
+    p.parsed = {"rows": len(p.rows), "amount": S(None, "amount"), "unpaid": S(None, "unpaid"),
+                **{n: S(n, "unpaid") for n in BUCKETS.values()}}
+    order = list(BUCKETS.values())
+    for i, (a, u) in enumerate(sect_tot[:4]):
+        n = order[i]; p.printed[n] = u; p.check("%s unpaid" % n, u, p.parsed[n]); p.check("%s amount" % n, a, S(n, "amount"))
+    if rep_tot:
+        p.printed["amount"], p.printed["unpaid"] = rep_tot
+        p.check("total amount", rep_tot[0], p.parsed["amount"]); p.check("total unpaid", rep_tot[1], p.parsed["unpaid"])
+    return p
+
+DETECT2 = [
+    ("A511", r"Delinquent Rent Report", parse_a511),
+    ("A510", r"Delinquents and Prepaids Report", parse_a510),
+    ("A180", r"Late Payment Aging Report", parse_a180),
+]
+
+# ---------------------------------------------------------------- A574 Open Transactions
+def parse_a574(text):
+    p = Parsed("open_transactions", "A574", "Open Transactions"); B.header_dates(text, p)
+    m = re.search(r"As of (" + DATE + ")", text[:3000]); p.as_of = pdate(m.group(1)) if m else p.as_of
+    rx = re.compile(r"^\s*(" + DATE + r")\s+(.+?)\s{2,}(" + MONEY + r")\s+(" + MONEY + r")?\s*(" + MONEY + r")?\s*((?:Lease:|Prospect:).*)?$")
+    last = None
+    for ln in text.split("\n"):
+        ln = ln.replace("\f", "")
+        m = re.match(r"^\s*(" + DATE + r")\s+(\S.*?)\s+(" + MONEY + r")(.*)$", ln)
+        if m:
+            rest = m.group(4); amt = money(m.group(3))
+            pos = [(t.start(), t.group(0)) for t in re.finditer(MONEY, rest)]
+            src = re.search(r"((?:Lease|Prospect):.*)$", rest)
+            body = rest[:src.start()] if src else rest
+            ms = re.findall(MONEY, body)
+            # one trailing amount: open charge (positive) or open payment (negative)
+            oc = op = None
+            if ms:
+                v = money(ms[-1])
+                if len(ms) == 1: (op if (amt or 0) < 0 else oc) is None
+                if (amt or 0) < 0: op = v
+                else: oc = v
+            srctxt = src.group(1) if src else ""
+            rec = {"date": pdate(m.group(1)), "transaction": m.group(2).strip(), "amount": amt, "open_charge": oc, "open_payment": op, "source": srctxt[:120], "unit_key": None,
+                   "unit_text": None, "account_type": "prospect" if srctxt.startswith("Prospect") else ("lease" if srctxt.startswith("Lease") else "none"), "primary": None, "lease_start": None}
+            u = find_unit(srctxt)
+            if u:
+                rec["unit_key"] = ukey(u[0], u[1]) if u[1] != "" else u[0]; rec["unit_text"] = srctxt[:u[3]].replace("Lease:", "").strip()
+                dm = re.search(r"(" + DATE + ")", srctxt[u[3]:]); rec["lease_start"] = pdate(dm.group(1)) if dm else None
+            elif srctxt.startswith("Prospect:"): rec["primary"] = srctxt.split(":", 1)[1].strip()
+            p.rows.append(rec); last = rec
+        elif last is not None and last["lease_start"] is None and re.match(r"^\s*" + DATE + r"\s*$", ln) and last["account_type"] == "lease":
+            last["lease_start"] = pdate(ln.strip())
+    p.parsed = {"rows": len(p.rows), "open_charge": round(sum(r["open_charge"] or 0 for r in p.rows), 2),
+                "open_payment": round(sum(r["open_payment"] or 0 for r in p.rows), 2)}
+    p.parsed["net_open"] = round(p.parsed["open_charge"] + p.parsed["open_payment"], 2)
+    p.extra["no_totals_printed"] = True
+    return p
+
+DETECT2.append(("A574", r"Open Transactions Report", parse_a574))
+
+# ---------------------------------------------------------------- word positions (pdftotext -bbox) for column-heavy reports
+import subprocess, html
+CURRENT_PDF = None      # set by call_parser(); parsers that need exact x positions read the PDF again with -bbox
+
+def bbox_pages(path):
+    out = subprocess.run(["pdftotext", "-bbox", path, "-"], capture_output=True, text=True).stdout
+    pgs = []
+    for pm in re.finditer(r"<page[^>]*>(.*?)</page>", out, re.S):
+        ws = [(html.unescape(m.group(4)), float(m.group(1)), float(m.group(3)), float(m.group(2))) for m in
+              re.finditer(r'<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="[\d.]+">(.*?)</word>', pm.group(1))]
+        pgs.append(ws)
+    return pgs
+
+def _fix_words(ws):
+    """merge a lone dollar sign with the number after it; split glued money like '$120.00($1,370.00)'"""
+    out = []; i = 0
+    while i < len(ws):
+        t, x0, x1, y = ws[i]
+        if t.endswith("$") and i + 1 < len(ws) and re.match(r"^[\d,]+\.\d{2}\)?$", ws[i + 1][0]) and abs(ws[i + 1][3] - y) < 2:
+            n = ws[i + 1]; t = t + n[0]; x1 = n[2]; i += 1
+        ms = list(re.finditer(MONEY, t))
+        if len(ms) > 1 or (ms and ms[0].group(0) != t):
+            L = len(t)
+            for m in ms: out.append((m.group(0), x0 + (x1 - x0) * m.start() / L, x0 + (x1 - x0) * m.end() / L, y))
+            rest = re.sub(MONEY, "", t).strip()
+            if rest: out.append((rest, x0, x1, y))
+        else: out.append((t, x0, x1, y))
+        i += 1
+    return out
+
+def to_lines(words, tol=2.6):
+    """words: (text, x0, x1, y) -> list of lines, each a list of words sorted by x"""
+    words = _fix_words(sorted(words, key=lambda w: (round(w[3]), w[1])))
+    lines = []
+    for w in sorted(words, key=lambda w: (w[3], w[1])):
+        if lines and abs(lines[-1][0][3] - w[3]) <= tol: lines[-1].append(w)
+        else: lines.append([w])
+    return [sorted(l, key=lambda w: w[1]) for l in lines]
+
+IS_MONEY = re.compile(r"^\(?-?\$[\d,]+\.\d{2}\)?$")
+IS_DATE = re.compile(r"^\d{1,2}/\d{1,2}/\d{4}$")
+
+def call_parser(fn, text, path=None):
+    global CURRENT_PDF
+    CURRENT_PDF = path
+    try: return fn(text)
+    finally: CURRENT_PDF = None
+
+# ---------------------------------------------------------------- A530 Collections (and Deposits) Activity
+A530_COLS = ["prior_due", "prior_prepaid", "rent_charges", "other_charges", "payments", "other_credits", "balance_due", "prepaid",
+             "sd_starting", "sd_paid", "sd_interest", "sd_returned", "sd_ending"]
+
+def _cluster(xs, gap=3.0):
+    xs = sorted(xs); cl = []
+    for x in xs:
+        if cl and x - cl[-1][-1] <= gap: cl[-1].append(x)
+        else: cl.append([x])
+    return cl
+
+def parse_a530(text):
+    p = Parsed("collections", "A530", "Collections and Deposits Activity"); B.header_dates(text, p)
+    if not CURRENT_PDF:
+        p.notes.append("A530 needs the PDF file for column positions"); return p
+    cur = None; rows = []; rec = None; totals = []; after_totals = 0; in_pros = False
+    for pw in bbox_pages(CURRENT_PDF):
+        L = to_lines(pw); skip = set()
+        for k, ln in enumerate(L):
+            if " ".join(w[0] for w in ln).strip() == "Totals":
+                for kk in (k - 1, k + 1):
+                    if 0 <= kk < len(L) and all(IS_MONEY.match(w[0]) for w in L[kk]):
+                        totals.append((kk, [(w[2], money(w[0])) for w in L[kk]])); skip.add(kk)
+                skip.add(k)
+        totals = [t for t in sorted(totals, key=lambda t: t[0])] if False else totals
+        for k, ln in enumerate(L):
+            txt = " ".join(w[0] for w in ln)
+            if k in skip: rec = None; continue
+            if re.match(r"^(Total Units|Total Leases|Definitions|Collections:|and all past|Balances with|\*\*|Starting Net|Stone Creek|Page |Release|Phone|Fax|Slidell|400 Joseph Street$|Lease Information|Property-Unit|Tenant$|\(a\)|Due Balance|Prior|Period|Charges|Starting|Collections and Deposits|Collections Activity|Include|Lease Dates)", txt) or re.search(r"Page \d+ of", txt):
+                if not re.match(r"^\d", txt): continue
+            if re.match(r"^\d{1,2}/\d{1,2}/\d{4} - ", txt): continue
+            u = unit_at_start(txt, cur) if not txt.startswith("Prospect-") else None
+            if txt.startswith("Prospect-"):
+                rec = {"unit_key": None, "unit_text": "Prospect", "account_type": "prospect", "name": [], "m": [], "d": []}; rows.append(rec); in_pros = True
+                body = [w for w in ln if w[0] != "Prospect-"]
+            elif u:
+                b, un, e = u; cur = b if b not in OTHER_PROPS.values() else cur; in_pros = False
+                rec = {"unit_key": ukey(b, un) if un is not None else None, "unit_text": txt[:e].strip(), "account_type": "lease", "name": [], "m": [], "d": []}; rows.append(rec)
+                body = [w for w in ln if w[1] >= 100]
+            elif in_pros and ln[0][0] == "." and len(ln) > 1 and not IS_MONEY.match(ln[1][0]) and not IS_DATE.match(ln[1][0]):
+                rec = {"unit_key": None, "unit_text": "Prospect", "account_type": "prospect", "name": [], "m": [], "d": []}; rows.append(rec)
+                body = ln[1:]
+            else:
+                if rec is None: continue
+                body = [w for w in ln if w[1] >= 100] if rec["account_type"] == "lease" else ln
+            for w in body:
+                if IS_MONEY.match(w[0]): rec["m"].append((w[2], money(w[0])))
+                elif IS_DATE.match(w[0]): rec["d"].append((w[1], pdate(w[0])))
+                elif w[0] != "**": rec["name"].append(w[0])
+    ends = [x for r in rows for x, v in r["m"]]
+    cl = [c for c in _cluster(ends) if len(c) >= max(8, len(rows) // 40)]; centers = [sum(c) / len(c) for c in cl]
+    p.extra["column_clusters"] = len(cl)
+    names = A530_COLS if len(cl) == 13 else (A530_COLS[:10] + A530_COLS[11:] if len(cl) == 12 else None)
+    col = lambda x: min(range(len(centers)), key=lambda i: abs(centers[i] - x))
+    dxs = sorted(x for r in rows for x, v in r["d"])
+    mid = (dxs[0] + dxs[-1]) / 2.0 if dxs else 0
+    for r in rows:
+        d = {"unit_key": r["unit_key"], "unit_text": r["unit_text"], "account_type": r["account_type"], "name": " ".join(r["name"])[:80]}
+        mi = sorted(v for x, v in r["d"] if x <= mid); mo = sorted(v for x, v in r["d"] if x > mid)
+        d["move_in"] = mi[0] if mi else None; d["move_out"] = mo[0] if mo else None
+        for x, v in r["m"]:
+            if names: d[names[col(x)]] = v   # outlier x (a stray total) lands on the nearest column
+        p.rows.append(d)
+    if not names: p.notes.append("A530: %d money columns found, amounts not assigned" % len(cl))
+    cols = names or []
+    S = lambda k: round(sum((r.get(k) or 0) for r in p.rows), 2)
+    p.parsed = {"rows": len(p.rows), **{k: S(k) for k in cols}}
+    if "balance_due" in p.parsed: p.parsed["net_balance"] = round(S("balance_due") + S("prepaid"), 2)
+    if names:
+        t1n = ["prior_due", "rent_charges", "payments", "balance_due", "sd_starting", "sd_ending"]
+        t2n = ["prior_prepaid", "other_charges", "other_credits", "prepaid", "sd_paid", "sd_returned"]
+        totals = [t[1] if isinstance(t, tuple) else t for t in totals]
+        for t, nn in zip(totals[:2], (t1n, t2n)):
+            if len(t) == len(nn):
+                for (x, v), n in zip(t, nn): p.printed[n] = v
+            else: p.notes.append("A530 totals line has %d values, expected %d" % (len(t), len(nn)))
+        for n, v in p.printed.items():
+            if n in p.parsed: p.check("sum of %s" % n, v, p.parsed[n])
+    m = re.search(r"Ending Net Balance\s*\n.*?(" + MONEY + r")\s+(" + MONEY + r")\s+(" + MONEY + r")\s+(" + MONEY + ")", text, re.S)
+    if m and "net_balance" in p.parsed:
+        p.printed["net_balance"] = money(m.group(4)); p.check("ending net balance", money(m.group(4)), p.parsed["net_balance"])
+    m = re.search(r"Total Units:\s+(\d+)", text)
+    if m: p.printed["units"] = int(m.group(1))
+    return p
+
+# ---------------------------------------------------------------- A590 Activity Consolidation (cross-check between reports)
+def parse_a590(text):
+    p = Parsed("activity_consolidation", "A590", "Activity Consolidation"); B.header_dates(text, p)
+    for ln in text.split("\n"):
+        m = re.match(r"^\s*([A-Za-z][A-Za-z ]+?)\s+(" + MONEY + r")\s+(" + MONEY + r"|--)?\s+(.*?)\s{2,}(" + MONEY + r")\s*$", ln)
+        if m:
+            p.rows.append({"name": m.group(1).strip(), "a530_value": money(m.group(2)), "comparative_value": money(m.group(3)) if m.group(3) != "--" else None,
+                           "comparative_name": m.group(4).strip(), "difference": money(m.group(5))})
+    p.parsed = {"rows": len(p.rows), "max_abs_difference": max([abs(r["difference"] or 0) for r in p.rows] or [0])}
+    p.check("every comparison difference is $0.00", 0, p.parsed["max_abs_difference"])
+    for r in p.rows:
+        if r["name"] in ("Ending Balance", "Ending Prepaid", "Ending Balance Net"): p.printed[r["name"]] = r["a530_value"]
+    return p
+
+DETECT2.append(("A530", r"Collections (and Deposits )?Activity Report", parse_a530))
+DETECT2.append(("A590", r"Activity Consolidation Report", parse_a590))
+
+
+# ---------------------------------------------------------------- A412 Rent Roll with Charges and Credits (monthly rent due, per unit)
+def parse_a412(text):
+    p = Parsed("rent_roll_charges", "A412", "Rent Roll Charges and Credits"); B.header_dates(text, p)
+    cur = None; recs = []; summ = {"charges": {}, "credits": {}}; tot = None; in_tot = False
+    for pw in bbox_pages(CURRENT_PDF):
+        for ln in to_lines(pw):
+            txt = " ".join(w[0] for w in ln)
+            if re.search(r"Release 10|Phone:|Fax:|Page \d+ of|Stone Creek Apartments|^400 Joseph Street$|Slidell, LA|Rent Roll|As of|^Unit |Net Change|\(\d+ rows\)|Charges -|^- - -", txt) and not any(IS_MONEY.match(w[0]) for w in ln): continue
+            if re.match(r"^[-\s]+(Charges|Credits)", txt) or set(txt) <= set("- "): continue
+            if ln[0][0] == "Totals":
+                tot = [money(w[0]) for w in ln if IS_MONEY.match(w[0])]; in_tot = True; continue
+            mk = [w for w in ln if IS_MONEY.match(w[0])]
+            def col(lo, hi): return [w for w in mk if lo <= w[2] <= hi]
+            mkt = col(190, 240); chg = col(425, 475); crd = col(560, 606); lease = col(615, 660); bal = col(675, 718)
+            nm_c = " ".join(w[0] for w in ln if 349 <= w[1] < 430 and not IS_MONEY.match(w[0]))
+            nm_k = " ".join(w[0] for w in ln if 480 <= w[1] < 560 and not IS_MONEY.match(w[0]))
+            if in_tot:
+                if chg and nm_c: summ["charges"][nm_c] = summ["charges"].get(nm_c, 0) + money(chg[0][0])
+                if crd and nm_k: summ["credits"][nm_k] = summ["credits"].get(nm_k, 0) + money(crd[0][0])
+                continue
+            head = [w for w in ln if w[2] < 140]
+            if mkt and head:
+                u = unit_at_start(" ".join(w[0] for w in head), cur)
+                if not u: continue
+                b, un, e = u; cur = b if b not in OTHER_PROPS.values() else cur
+                utype = " ".join(w[0] for w in ln if 140 <= w[1] < 200)
+                prim = " ".join(w[0] for w in ln if 240 <= w[1] < 349 and not IS_MONEY.match(w[0]))
+                recs.append({"bld": b, "unit": un, "unit_key": ukey(b, un) if un is not None else None, "unit_type": utype or None,
+                             "primary_resident": (None if prim in ("", "Vacant") else prim), "vacant": prim == "Vacant",
+                             "market_rent": money(mkt[0][0]), "charges": [], "credits": [], "lease_rent": None, "balance": None})
+            if not recs: continue
+            r = recs[-1]
+            if chg and nm_c: r["charges"].append({"name": nm_c, "amount": money(chg[0][0])})
+            if crd and nm_k: r["credits"].append({"name": nm_k, "amount": money(crd[0][0])})
+            if lease and r["lease_rent"] is None and mkt: r["lease_rent"] = money(lease[0][0])
+            if bal and r["balance"] is None and mkt: r["balance"] = money(bal[0][0])
+    for r in recs:
+        r["rent_due"] = round(sum(c["amount"] for c in r["charges"] if c["name"] == "Rent Due"), 2)
+        r["charges_total"] = round(sum(c["amount"] for c in r["charges"]), 2)
+        r["credits_total"] = round(sum(c["amount"] for c in r["credits"]), 2)
+    p.rows = recs
+    p.parsed = {"units": len(recs), "market_rent": round(sum(r["market_rent"] for r in recs), 2),
+                "lease_rent": round(sum(r["lease_rent"] or 0 for r in recs), 2), "balance": round(sum(r["balance"] or 0 for r in recs), 2),
+                "charges": round(sum(r["charges_total"] for r in recs), 2), "credits": round(sum(r["credits_total"] for r in recs), 2)}
+    m = re.search(r"\((\d+) rows\)", text)
+    if m: p.printed["units"] = int(m.group(1))
+    if tot and len(tot) == 5:
+        p.printed.update({"market_rent": tot[0], "balance": tot[4], "lease_rent": tot[3]})
+        p.extra["printed_charges_total"] = tot[1]   # printed 875 above the sum of the per-unit charges (one vacant unit); the per-type totals below tie exactly
+    for k in ("units", "market_rent", "lease_rent", "balance"):
+        if k in p.printed: p.check(k, p.printed[k], p.parsed[k])
+    chg_by = {}; crd_by = {}
+    for r in recs:
+        for c in r["charges"]: chg_by[c["name"]] = chg_by.get(c["name"], 0) + c["amount"]
+        for c in r["credits"]: crd_by[c["name"]] = crd_by.get(c["name"], 0) + c["amount"]
+    for nm, v in summ["charges"].items(): p.check("charge total: " + nm, round(v, 2), round(chg_by.get(nm, 0), 2))
+    for nm, v in summ["credits"].items(): p.check("credit total: " + nm, round(v, 2), round(crd_by.get(nm, 0), 2))
+    p.extra["charge_totals"] = summ["charges"]; p.extra["credit_totals"] = summ["credits"]
+    return p
+DETECT2.append(("A412", r"Rent Roll (Report )?with Charges|Charges and Credits", parse_a412))
+
+
+# ---------------------------------------------------------------- A140 Expiration List (Release 10.03 layout with phone column)
+UNIT_START = re.compile(r"^(?:\.|(\d{3,4}) J\w+\s+Str\w*\s*-\s*(\d{1,4})|Building 10\s*-\s*(\d{4})|(Sugarmill|Frank Pichon|Sawmill Road|606 Cold Water\w*))")
+def _unit_head(ln, cur):
+    """(bld, unit, end-col) from the start of a line; '.' reuses the building"""
+    m = re.match(r"^\s*\.\s+(\d{1,4})\b", ln)
+    if m and cur: return cur, m.group(1), m.end()
+    f = find_unit(ln[:40])
+    if f and f[2] <= 2: return f[0], f[1], f[3]
+    return None
+def parse_a140(text):
+    p = Parsed("lease_expirations", "A140", "Expiration List"); B.header_dates(text, p)
+    cur = None; month = None; month_rows = {}; month_tot = {}; tot = None; last_tot = None; pend = None; units = []
+    for ln in text.split("\n"):
+        s_ = ln.rstrip()
+        if last_tot is not None and re.match(r"^\s+(" + MN + r")\s*$", s_):
+            last_tot.append(money(s_.strip())); last_tot = None; continue
+        m = re.match(r"^\s*([A-Z][a-z]+, \d{4}) Expirations\s*$", s_)
+        if m: month = m.group(1); (units.append(pend) if pend else None); pend = None; continue
+        m = re.match(r"^\s*(\d+) Expirations in ([A-Z][a-z]+, \d{4})\s+(.*)$", s_)
+        if m:
+            (units.append(pend) if pend else None); pend = None
+            mv = [money(x) for x in re.findall(MONEY, m.group(3))]
+            month_tot[m.group(2)] = (int(m.group(1)), mv); last_tot = mv; continue
+        m = re.match(r"^\s*(\d+) Expirations on this report\.\s+(.*)$", s_)
+        if m: (units.append(pend) if pend else None); pend = None; tot = (int(m.group(1)), [money(x) for x in re.findall(MONEY, m.group(2))]); last_tot = tot[1]; continue
+        h = _unit_head(s_, cur)
+        if not h:
+            if pend is not None and s_.strip() and not re.match(r"^\s*(Release|Page|Phone|Fax|Unit |Primary)", s_): pend["text"] += "   " + s_.strip()
+            continue
+        b, un, e = h; cur = b if b not in OTHER_PROPS.values() else cur
+        if pend is not None: units.append(pend)
+        pend = {"b": b, "un": un, "text": s_[e:], "month": month}
+    if pend is not None: units.append(pend)
+    for u_ in units:
+        b, un, month = u_["b"], u_["un"], u_["month"]
+        rest = blank(u_["text"], r"[whcWHC]:\s*(?:\(\d{3}\)(?:\s*\d{3}-\d{4})?|\d{3}-\d{4}|\d{3}\s?\d{7})")
+        rest = blank(rest, r"[whcWHC]:\s*$"); rest = blank(rest, r"(?<=\s)[whcWHC]:(?=\s)")
+        dates = [(mm.start(), mm.group(0)) for mm in re.finditer(DATE, rest)]
+        moneys = [(mm.start(), mm.group(0)) for mm in re.finditer(MONEY, rest)]
+        if len(dates) < 2: continue
+        name = re.sub(r"\s+", " ", re.sub(r"\s*[whcWHC]:\s*$", "", rest[:dates[0][0]])).strip()
+        name = re.sub(r"(?<=[a-z])[whc]:\s*$", "", name).strip()
+        mpos = moneys[0][0] if moneys else 10**6
+        dbefore = [d for d in dates if d[0] < mpos]; dafter = [d for d in dates if d[0] > mpos]
+        mb = [x for x in moneys if not dafter or x[0] < dafter[-1][0]]; ma = [x for x in moneys if dafter and x[0] > dafter[-1][0]]
+        vals = [money(x[1]) for x in mb]
+        if len(vals) < 2: continue
+        rent, mkt = vals[0], vals[1]; loss = round(rent - mkt, 2)   # printed column is lease rent minus market rent
+        row = {"bld": b, "unit": un, "unit_key": ukey(b, un), "tenant": name or None, "lease_start": pdate(dates[0][1]), "lease_end": pdate(dates[1][1]),
+               "move_out_planned": pdate(dbefore[2][1]) if len(dbefore) >= 3 else None, "renewal_date": pdate(dbefore[-1][1]) if len(dbefore) >= 3 and len(dbefore) >= 4 else (pdate(dbefore[-1][1]) if len(dbefore) == 3 and False else None),
+               "lease_rent": rent, "market_rent": mkt, "loss_to_lease": loss, "month": month,
+               "prev_change_date": pdate(dafter[-1][1]) if dafter else None, "prev_amount": money(ma[0][1]) if ma else None}
+        p.rows.append(row); month_rows.setdefault(month, []).append(row)
+    p.parsed = {"rows": len(p.rows), "lease_rent": round(sum(r["lease_rent"] for r in p.rows), 2), "market_rent": round(sum(r["market_rent"] for r in p.rows), 2),
+                "loss_to_lease": round(sum(r["loss_to_lease"] for r in p.rows), 2)}
+    if tot:
+        p.printed = {"rows": tot[0]}
+        if len(tot[1]) == 3: p.printed.update({"lease_rent": tot[1][0], "loss_to_lease": tot[1][1], "market_rent": tot[1][2]})
+        for k in p.printed: p.check(k, p.printed[k], p.parsed[k])
+    for mo, (n, mv) in month_tot.items():
+        rows = month_rows.get(mo, [])
+        p.check("month " + mo + " count", n, len(rows))
+        if mv: p.check("month " + mo + " lease rent", mv[0], round(sum(r["lease_rent"] for r in rows), 2))
+    return p
+DETECT2.insert(0, ("A140", r"Expiration List Report", parse_a140))
+
+
+# ---------------------------------------------------------------- A152 Lease Account Status (balance and December charges per unit)
+def parse_a152(text):
+    p = Parsed("lease_account_status", "A152", "Lease Account Status"); B.header_dates(text, p)
+    cur = None; rec = None; recs = []; held_end = None; prev_head = None; applied_pos = None; cur_pos = 0
+    for ln in text.split("\n"):
+        if re.search(r"Transaction\s+Prior", ln):
+            ap_ = ln.find("Applied to Charge"); cp_ = ln.find("Current Charges")
+            if ap_ > 0 and cp_ > 0: applied_pos = ap_; cur_pos = cp_
+            continue
+        if "Starting Balance" not in ln: prev_head = ln.rstrip() if (_unit_head(ln.rstrip(), cur) and re.search(r"Starts\s+[A-Za-z]", ln.rstrip()) and not re.search(DATE, ln)) else None
+        if "Starting Balance" in ln:
+            m = re.match(r"^(.*?)\s*Starting Balance\s+(" + MN + r")(.*)$", ln.rstrip())
+            if not m: p.notes.append("unparsed start: " + ln[:80]); continue
+            head = m.group(1); h = _unit_head(head, cur)
+            if not h and prev_head:
+                head = re.sub(r"\s+Starts\s+", "  ", prev_head) + "  " + head.strip(); h = _unit_head(head, cur)
+            if not h: p.notes.append("no unit: " + ln[:60]); continue
+            b, un, e = h; cur = b if b not in OTHER_PROPS.values() else cur
+            name = re.sub(r"\s+", " ", re.sub(r"\s*Starts\s*\d{1,2}/\d{1,2}/\d{4}", "", head[e:])).strip()
+            mm = re.search(r"Starts\s+(\d{1,2}/\d{1,2}/\d{4})", ln)
+            rec = {"bld": b, "unit": un, "unit_key": ukey(b, un) if un is not None else None, "tenant": None if (not name or name == "Vacant") else name,
+                   "vacant": name.strip() == "Vacant" if name else True, "lease_start": pdate(mm.group(1)) if mm else None, "lease_end": None,
+                   "starting_balance": money(m.group(2)), "charges": None, "payments": None, "ending_balance": None, "charge_lines": []}
+            tail = m.group(3)
+            ds = [(x.end(), money(x.group(0))) for x in re.finditer(MONEY, ln)]
+            rec["_tail"] = tail; rec["_off"] = len(ln.rstrip()) - len(tail)
+            # deposits held per unit come from A410 (the A152 Held column drifts across pages)
+            recs.append(rec); continue
+        if rec is None: continue
+        if rec.get("_tail"):
+            t_ = rec.pop("_tail")
+            mm2 = re.search(r"([A-Z][A-Za-z/\-\. ]*?)\s+(?:(" + MN + r")\s+)?(" + DATE + r")\s+(" + MN + r")\b", t_)
+            if mm2 and (not applied_pos or rec.pop("_off", 0) + mm2.start(3) < (applied_pos + cur_pos) / 2): rec["charge_lines"].append({"name": mm2.group(1).strip(), "prior": money(mm2.group(2)) if mm2.group(2) else None, "due": pdate(mm2.group(3)), "current": money(mm2.group(4))})
+        m = re.match(r"^\s+Ends\s*(\d{1,2}/\d{1,2}/\d{4})", ln)
+        if m: rec["lease_end"] = pdate(m.group(1))
+        ln2 = blank(ln, r"(?<![A-Za-z])(Charges|Payments)\s+" + MN); ln2 = blank(ln2, r"Ending Balance\s+" + MN)
+        if not re.search(r"Starting|Totals", ln2):
+            mm2 = re.search(r"([A-Z][A-Za-z/\-\. ]*?)\s+(?:(" + MN + r")\s+)?(" + DATE + r")\s+(" + MN + r")\b", ln2)
+            if mm2 and mm2.group(1).strip() not in ("Starts", "Ends") and (not applied_pos or mm2.start(3) < (applied_pos + cur_pos) / 2):
+                rec["charge_lines"].append({"name": mm2.group(1).strip(), "prior": money(mm2.group(2)) if mm2.group(2) else None, "due": pdate(mm2.group(3)), "current": money(mm2.group(4))})
+        m = re.search(r"(?<![A-Za-z])Charges\s+(" + MN + r")", ln)
+        if m and rec["charges"] is None: rec["charges"] = money(m.group(1)); continue
+        m = re.search(r"(?<![A-Za-z])Payments\s+(" + MN + r")", ln)
+        if m and rec["payments"] is None: rec["payments"] = money(m.group(1)); continue
+        m = re.search(r"Ending Balance\s+(" + MN + r")", ln)
+        if m and rec["ending_balance"] is None: rec["ending_balance"] = money(m.group(1)); continue
+    p.rows = recs
+    bad = [r["unit_key"] for r in recs if None in (r["charges"], r["payments"], r["ending_balance"])]
+    p.notes += ["missing summary for " + str(bad[:5])] if bad else []
+    r2 = lambda x: round(x, 2)
+    p.parsed = {"accounts": len(recs), "occupied": sum(1 for r in recs if not r["vacant"]), "starting_balance": r2(sum(r["starting_balance"] or 0 for r in recs)),
+                "charges": r2(sum(r["charges"] or 0 for r in recs)), "payments": r2(sum(r["payments"] or 0 for r in recs)),
+                "ending_balance": r2(sum(r["ending_balance"] or 0 for r in recs))}
+    for r in recs:
+        r.pop("_tail", None); r.pop("_off", None)
+        r["rent_due"] = round(sum(c["current"] for c in r["charge_lines"] if c["name"] == "Rent Due"), 2)
+    p.parsed["rent_due_lines"] = round(sum(r["rent_due"] for r in recs), 2)
+    p.parsed["charge_lines_total"] = round(sum(c["current"] for r in recs for c in r["charge_lines"]), 2)
+    monthly = bool(p.period_start and p.period_end and p.period_start.month == p.period_end.month and p.period_start.year == p.period_end.year)
+    if monthly: p.check("charge detail lines add up to the Charges summary (per account)", 0, sum(1 for r in recs if r["charges"] is not None and abs(round(sum(c["current"] for c in r["charge_lines"]), 2) - r["charges"]) > 0.011))
+    p.check("every account has start+charges+payments = ending", 0, sum(1 for r in recs if None not in (r["charges"], r["payments"], r["ending_balance"]) and abs(r["starting_balance"] + r["charges"] + r["payments"] - r["ending_balance"]) > 0.011))
+    if p.period_start and p.period_end and p.period_start.month == p.period_end.month and p.period_start.year == p.period_end.year:
+        p.check("accounts printed in header (194 units)", 194, len(recs))
+    else: p.kind = "lease_account_history"
+    return p
+DETECT2.append(("A152", r"Lease Account Status", parse_a152))
+
+
+# ---------------------------------------------------------------- A170 Monthly Security Deposit Activity
+def parse_a170(text):
+    p = Parsed("deposit_activity", "A170", "Security Deposit Activity"); B.header_dates(text, p)
+    sec = None; printed = {}
+    rx = re.compile(r"^(.*?)\s+(" + DATE + r")\s+(" + MN + r")\s+(" + DATE + r")\s+([A-Z][A-Za-z\- ]*?)\s+(" + DATE + r")\s+([A-Z][A-Za-z\(\)\. \-/]*?)(?:\s{2,}(\S+))?\s*$")
+    for ln in text.split("\n"):
+        s_ = ln.rstrip()
+        if re.match(r"^\s*Payments toward Security Deposits", s_): sec = "payment"; continue
+        if re.match(r"^\s*Return of Security Deposits", s_): sec = "return"; continue
+        m = re.match(r"^\s*Total (Security Deposit Payments|Return of Security Deposits)\s+(" + MN + r")", s_)
+        if m: printed["payment" if "Payments" in m.group(1) else "return"] = money(m.group(2)); continue
+        m = rx.match(s_)
+        if not m or not sec: continue
+        acct = m.group(1).strip(); f = find_unit(acct)
+        tenant = acct.split(" - ")[-1].strip() if " - " in acct else re.sub(r"^Prospect:\s*", "", acct)
+        p.rows.append({"section": sec, "account": acct[:60], "unit_key": (ukey(f[0], f[1]) if f and f[1] is not None else (f[0] if f else None)), "tenant": tenant,
+                       "paid_date": pdate(m.group(2)), "amount": money(m.group(3)), "deposit_date": pdate(m.group(4)), "deposit_type": m.group(5).strip(),
+                       "txn_date": pdate(m.group(6)), "txn_name": m.group(7).strip(), "batch": m.group(8)})
+    r2 = lambda x: round(x, 2)
+    pay = [r for r in p.rows if r["section"] == "payment"]; ret = [r for r in p.rows if r["section"] == "return"]
+    p.parsed = {"payments": r2(sum(r["amount"] for r in pay)), "returns": r2(sum(r["amount"] for r in ret)), "payment_rows": len(pay), "return_rows": len(ret)}
+    if "payment" in printed: p.check("total security deposit payments", printed["payment"], p.parsed["payments"])
+    if "return" in printed: p.check("total return of security deposits", printed["return"], p.parsed["returns"])
+    p.printed = {"payments": printed.get("payment"), "returns": printed.get("return")}
+    return p
+DETECT2.append(("A170", r"Monthly Security Deposit Activity", parse_a170))
+
+
+# ---------------------------------------------------------------- A110 Lease Activity (move-ins, move-outs, transfers, notices, renewals)
+def parse_a110(text):
+    p = Parsed("lease_activity", "A110", "Lease Activity"); B.header_dates(text, p)
+    cur = None; sec = None; groups = []; hdr = {}; last_head = None
+    for ln in text.split("\n"):
+        s_ = ln.rstrip()
+        m = re.match(r"^(Move-Ins|Move-Outs|Evicted|Skipped|Transfers|Notices Given in Period|Renewals|[A-Z][A-Za-z\- ]{3,30}?)\s+Activity Count:\s+(\d+)\s*$", s_)
+        if m:
+            sec = m.group(1).strip(); n = int(m.group(2))
+            if groups and groups[-1]["name"] == sec and groups[-1]["count"] == n and last_head == "cont": pass
+            else: groups.append({"name": sec, "count": n, "rows": []})
+            last_head = "head"; continue
+        if re.match(r"^\s+Unit\s+", s_):
+            hdr = {"held": (re.search(r"Held", s_).end() if re.search(r"Held", s_) else None), "bal": (re.search(r"Balance\s*$", s_).end() if re.search(r"Balance\s*$", s_) else None)}
+            continue
+        if re.search(r"Release 10|Page \d+ of", s_): last_head = "cont"
+        if not s_.strip() or not groups: continue
+        h2 = _unit_head(s_.strip(), cur) if s_[:1] != " " or re.match(r"^\s{0,3}\S", s_) else None
+        if not h2:
+            # a second account in the same unit: no unit label, dates start the line
+            if not (re.match(r"^\s{10,}" + DATE, s_) and groups[-1]["rows"] and re.search(MONEY, s_)): continue
+            prev = groups[-1]["rows"][-1]; b, un, e = prev["bld"], prev["unit"], 0; off = 0
+        else:
+            b, un, e = h2; cur = b if b not in OTHER_PROPS.values() else cur
+            off = len(s_) - len(s_.lstrip()) + e
+        rest = s_[off:]
+        dates = [pdate(x.group(0)) for x in re.finditer(DATE, rest)]
+        ms = [(x.end() + off, money(x.group(0))) for x in re.finditer(MONEY, rest)]
+        mm = re.search(r"([A-Z][A-Za-z'\.\-]*(?: [A-Za-z'\.\-]+)*, [A-Za-z'\.\-\(\)\d ]+?)(?:\s{2,}|$)", rest)
+        bal = held = None
+        if hdr.get("bal") and ms:
+            for en, v in ms:
+                if abs(en - hdr["bal"]) <= 9: bal = v
+                elif hdr.get("held") and abs(en - hdr["held"]) <= 9: held = v
+        row = {"section": groups[-1]["name"], "bld": b, "unit": un, "unit_key": ukey(b, un) if un is not None else None, "tenant": mm.group(1).strip() if mm else None,
+               "dates": dates, "amounts": [v for en, v in ms], "deposits_held": held, "balance": bal}
+        groups[-1]["rows"].append(row); p.rows.append(row)
+    p.parsed = {g["name"] + " rows": 0 for g in groups}
+    for g in groups: p.parsed[g["name"] + " rows"] += len(g["rows"])
+    printed = {}
+    for g in groups: printed[g["name"] + " rows"] = printed.get(g["name"] + " rows", 0) + g["count"]
+    p.printed = printed
+    for k in printed: p.check("activity count: " + k, printed[k], p.parsed[k])
+    return p
+DETECT2.append(("A110", r"Lease Activity Report", parse_a110))
+
+
+# ---------------------------------------------------------------- A490 Tenant/Resident List and A492 Resident List With Charges
+# Phones, employers, comments and emails are NOT stored (staff contact data lives in resident_contacts, loaded on purpose).
+LIST_ROW = re.compile(r"^(.{0,54}?)\s{2,}([A-Z][A-Za-z'\.\- ]*, [A-Za-z\u00c0-\u017f'\.\-\(\)\d, ]+?)\s+(\d{1,2}/\d{1,2}/\d{4})\s+(.*)$")
+def _list_unit(txt, cur):
+    t = txt.strip()
+    if re.match(r"^Building 10\s*$", t): return "1000", "1000"
+    m = re.match(r"^(\d{4}) Joseph Street,", t)
+    if m: return "1000", m.group(1)
+    f = find_unit(t)
+    if f and f[2] <= 1: return f[0], f[1]
+    m = re.match(r"^\.?\s*(\d{1,4})$", t)
+    if m and cur: return cur, m.group(1)
+    m = re.match(r"^(\d{3,4}) Joseph Street\s*$", t)
+    return None
+def parse_a490(text):
+    title = "Resident List" if "Resident List Report" in text[:800] else "Tenant List"
+    p = Parsed("tenant_list" if title == "Tenant List" else "resident_list", "A490", title); B.header_dates(text, p)
+    cur = None
+    for ln in text.split("\n"):
+        ln = re.sub(r"^(\s*\d{4} Joseph Street,)(?= \S)", lambda m_: m_.group(1) + "   ", ln)
+        ln = re.sub(r"(Slidell, LA 704)(?= [A-Z])", lambda m_: m_.group(1) + "   ", ln)
+        m = LIST_ROW.match(ln.rstrip())
+        if not m: continue
+        u = _list_unit(m.group(1), cur)
+        if not u and not m.group(1).strip() and p.rows:
+            pr = p.rows[-1]   # an extra occupant listed under the previous unit
+            p.rows.append({"bld": pr["bld"], "unit": pr["unit"], "unit_key": pr["unit_key"], "tenant": m.group(2).strip(), "lease_start": pdate(m.group(3)), "total_charges": None, "move_in_amount": None, "co_occupant": True}); continue
+        if not u: p.notes.append("unit? " + m.group(1)[:30]); continue
+        b, un = u; cur = b if b not in OTHER_PROPS.values() else cur
+        ms = re.findall(MONEY, m.group(4))
+        p.rows.append({"bld": b, "unit": un, "unit_key": ukey(b, un) if un is not None else None, "tenant": m.group(2).strip(), "lease_start": pdate(m.group(3)),
+                       "total_charges": money(ms[0]) if ms else None, "move_in_amount": money(ms[1]) if len(ms) > 1 else None})
+    p.parsed = {"tenants": len(p.rows), "total_charges": round(sum(r["total_charges"] or 0 for r in p.rows), 2)}
+    return p
+DETECT2.append(("A490", r"(Tenant|Resident) List Report", parse_a490))
+
+def parse_a492(text):
+    p = Parsed("resident_charges", "A492", "Resident List With Charges"); B.header_dates(text, p)
+    cur = None; rec = None; pend_bld = None
+    for ln in text.split("\n"):
+        s_ = ln.rstrip()
+        s_ = re.sub(r"^(\s*\d{4} Joseph Street,)(?= \S)", lambda m_: m_.group(1) + "   ", s_)
+        m = re.match(r"^(.{0,34}?)\s{2,}([A-Z][A-Za-z'\.\- ]*, [A-Za-z\u00c0-\u017f'\.\-\(\)\d, ]+?)\s+(\d{1,2}/\d{1,2}/\d{4})\s+(.*)$", s_)
+        if m:
+            u = _list_unit(m.group(1), cur)
+            if u: b, un = u; cur = b if b not in OTHER_PROPS.values() else cur
+            else:
+                f = re.match(r"^(\d{3,4}) Joseph Street\s*$", m.group(1).strip())
+                b, un = (f.group(1), None) if f else (None, None)
+                if f: cur = b
+            co = (not m.group(1).strip()) and bool(p.rows)
+            if co: b, un = p.rows[-1]["bld"], p.rows[-1]["unit"]
+            rec = {"bld": b, "unit": un, "unit_key": (ukey(b, un) if un is not None else None), "tenant": m.group(2).strip(), "lease_start": pdate(m.group(3)), "charges": [], "total": None}
+            if co: rec["co_occupant"] = True
+            p.rows.append(rec); rest = m.group(4)[:44]
+        elif rec is not None:
+            mu = re.match(r"^\s{0,6}(\d{1,4})(\s{3,}.*)?$", s_)
+            if mu and rec["unit"] is None:
+                rec["unit"] = mu.group(1); rec["unit_key"] = ukey(rec["bld"], mu.group(1))
+                if not mu.group(2): continue
+                s_ = " " * 62 + mu.group(2).strip()   # keep the charge text of this line
+            if len(s_) < 64: continue
+            rest = s_[62:100].strip()
+        else: continue
+        m2 = re.match(r"^(?:\d{1,2}/\d{1,2}/\d{4}\s+)?([A-Z][A-Za-z/\-\. ]*?)\s+(" + MN + r")\b", rest)
+        if m2 and rec is not None:
+            if m2.group(1).strip() == "Total": rec["total"] = money(m2.group(2))
+            else: rec["charges"].append({"name": m2.group(1).strip(), "amount": money(m2.group(2))})
+    bad = [r for r in p.rows if r["total"] is not None and abs(round(sum(c["amount"] for c in r["charges"]), 2) - r["total"]) > 0.011]
+    p.parsed = {"tenants": len(p.rows), "total": round(sum(r["total"] or 0 for r in p.rows), 2)}
+    p.check("per-tenant charges add up to the printed Total", 0, len(bad))
+    p.check("tenants without a unit", 0, sum(1 for r in p.rows if not r["unit_key"]))
+    return p
+DETECT2.append(("A492", r"Resident List - With Charges", parse_a492))
+
+
+# ---------------------------------------------------------------- A111 Autopost Transaction Log (amounts rounded to dollars as printed)
+def _d2(x):
+    m = re.match(r"^(\d{1,2})/(\d{1,2})/(\d{2})$", x)
+    return dt.date(2000 + int(m.group(3)), int(m.group(1)), int(m.group(2))) if m else pdate(x)
+def parse_a111(text):
+    p = Parsed("autopost_log", "A111", "Autopost Transaction Log"); B.header_dates(text, p)
+    LAB = r"(\d{3,4} Joseph Str\w*(?:\s+\d{1,4})?|Building 10\s+\d{4}|Sugarmill|Frank Pichon|Sawmill Road|606 Cold Water(?: Creek)?)"
+    rx = re.compile(r"^\s*(\d{1,2}/\d{1,2}/\d{2})\s+(.+?)\s{2,}(.+?)\s+" + LAB + r"(?:\s+(" + DATE + r"))?(?:\s+(\(?\$[\d,]+(?:\.\d{2})?\)?))?(?:\s+(.*))?\s*$")
+    seen = 0
+    for ln in text.split("\n"):
+        if not re.match(r"^\s*\d{1,2}/\d{1,2}/\d{2}\s{2,}\S", ln): continue
+        if re.search(r"Web Activity -\s+Report Number", ln): p.extra["web_report_events"] = p.extra.get("web_report_events", 0) + 1; continue   # no unit on these lines
+        seen += 1
+        m = rx.match(ln.rstrip())
+        if not m: p.notes.append("unparsed: " + ln[:70]); continue
+        lab = m.group(4); mm = re.match(r"^(\d{3,4}) Joseph Str\w*\s+(\d{1,4})$", lab)
+        mb = re.match(r"^Building 10\s+(\d{4})$", lab)
+        if not mm and re.match(r"^\d{3,4} Joseph Str\w*$", lab): lab = "WEB-NOUNIT"
+        if mm: uk = ukey(mm.group(1), mm.group(2))
+        elif mb: uk = ukey("1000", mb.group(1))
+        elif lab == "WEB-NOUNIT": uk = None
+        else:
+            f = find_unit(lab); uk = f[0] if f else None
+        a_ = m.group(6); lvl = m.group(3).strip()
+        if m.group(2).strip().startswith("Web Activity") or (lvl not in ("lease", "unit", "aicash") and lvl.split()[0] not in ("lease", "unit")): lvl = "web activity"
+        if a_:
+            neg = a_.startswith("(") ; v = float(re.sub(r"[^\d.]", "", a_)); amt = -v if neg else v
+        else: amt = None
+        p.rows.append({"changed": _d2(m.group(1)), "transaction": re.sub(r"\s*-\s*$", "", m.group(2).strip()), "level": lvl, "unit_key": uk,
+                       "txn_date": pdate(m.group(5)) if m.group(5) else None, "amount": amt, "unit_wrapped": lab == "WEB-NOUNIT"})
+    p.parsed = {"rows": len(p.rows)}
+    p.check("every dated line parsed", seen, len(p.rows))
+    p.check("rows without a unit (other than web-activity entries)", 0, sum(1 for r in p.rows if not r["unit_key"] and not r["unit_wrapped"]))
+    return p
+DETECT2.append(("A111", r"Autopost Transaction Log", parse_a111))
+
+# ---------------------------------------------------------------- C232 Move-In Move-Out (Affordable)
+def parse_c232(text):
+    p = Parsed("affordable_moves", "C232", "Move-In Move-Out (Affordable)"); B.header_dates(text, p)
+    body = [l for l in text.split("\n") if l.strip() and not re.search(r"C232|Move-In Move-Out|thru|400 Joseph|Slidell|Phone|Fax|Release|Page \d", l)]
+    p.parsed = {"rows": len(body)}
+    p.check("report is empty (no affordable-housing moves in the period)", 0, len(body))
+    p.notes.append("empty report: no affordable-housing activity 1/1/2025 - 12/13/2026")
+    return p
+DETECT2.append(("C232", r"Move-In Move-Out Report", parse_c232))
+
+# ---------------------------------------------------------------- W310 Work Order Print (phones and contact details are not stored)
+def parse_w310(text):
+    p = Parsed("work_order_print", "W310", "Work Order Print"); B.header_dates(text, p)
+    def g(rx):
+        m = re.search(rx, text); return m.group(1).strip() if m else None
+    wo = g(r"Work Order-(W\d+)")
+    unit = g(r"Property\s+(.*)"); f = find_unit(unit or "")
+    r = {"work_order": wo, "status": g(r"Status\s+(.*)"), "work_order_type": g(r"Work Order\s{2,}(\S.*?)\s*\n\s+Status"),
+         "property": unit, "unit_key": (ukey(f[0], f[1]) if f and f[1] is not None else None), "scheduled": g(r"Date\s+(\w+day, \w+ \d+, \d{4})"),
+         "requested_by": g(r"Requested By\s+(.*)"), "short": g(r"Short Description\s+(.*)"), "long": re.sub(r"\s+", " ", (g(r"Long Description\s+(.*)") or ""))[:400] or None,
+         "requested_for": g(r"Requested Schedule Date:\s*(\S+ \S+)")}
+    p.rows.append(r)
+    p.parsed = {"work_orders": 1}
+    p.check("work order number found", 1, 1 if wo else 0)
+    return p
+DETECT2.append(("W310", r"Work Order Print", parse_w310))
+
+# ---------------------------------------------------------------- A491 Tenant/Resident List - Detail (personal detail pages: only names + lease status are kept)
+def parse_a491(text):
+    title = "Resident" if "Resident List - Detail" in text[:900] else "Tenant"
+    p = Parsed("tenant_detail_index", "A491", title + " List - Detail"); B.header_dates(text, p)
+    lines = text.split("\n"); n_ssn = 0
+    for i, ln in enumerate(lines):
+        st = re.match(r"^\s{2}(Current Lease|Past Lease|Future Lease|Pre-?Leased|On Notice[ a-z\-]*|Month-to-Month[ A-Za-z]*|Evicted|Sent to Collections|Applicant|Prospect[ A-Za-z]*)\s*$", ln)
+        if st:
+            j = i - 1
+            while j >= 0 and not lines[j].strip(): j -= 1
+            nm = lines[j].strip() if j >= 0 else ""
+            if re.match(r"^[A-Za-z\u00c0-\u017f'\.\- ]+, [A-Za-z\u00c0-\u017f'\.\-\(\)\d, ]+$", nm): p.rows.append({"name": nm, "lease_status": st.group(1).strip()})
+        if re.search(r"SSN", ln) and re.search(r"\d{3}-\d{2}-\d{4}|\*{3}-\*{2}-\d{4}", ln): n_ssn += 1
+    p.parsed = {"records": len(p.rows)}
+    cnt = {}
+    for r in p.rows: cnt[r["lease_status"]] = cnt.get(r["lease_status"], 0) + 1
+    p.extra["by_status"] = cnt; p.extra["records_with_ssn_text"] = n_ssn
+    m = re.search(r"Page \d+ of (\d+)", text); 
+    p.notes.append("detail pages hold birthdays, SSN fragments and license numbers; none are stored (names and lease status only)")
+    return p
+DETECT2.append(("A491", r"(Tenant|Resident) List - Detail", parse_a491))

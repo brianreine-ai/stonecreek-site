@@ -8,14 +8,16 @@ Accounting reports are audience 'owner' (Brian only); unknown reports default to
 """
 import csv, datetime as dt, hashlib, json, os, re, subprocess, uuid
 
-import pb_pdf
+import pb_pdf, pb_pdf2
 
 SC = "stone-creek"
 OTHER_CODES = {"Sugarmill": "sugarmill", "606 Cold Water Creek": "606-cold-water-creek", "Frank Pichon": "frank-pichon", "Sawmill Rd": "sawmill-rd"}
 
 KIND_BY_CODE = {"A410": "rent_roll", "A411": "rent_roll_recurring", "A158": "lease_listing", "A140": "expirations", "A310": "occupancy",
                 "A135": "vacancy", "A450": "community_status", "A578": "open_items", "B320": "receipts_by_charge", "B525": "deposit_batches"}
-OWNER_KINDS = {"gl", "trial_balance", "bills", "vendors", "checks", "bank_deposits", "income_statement", "budget", "balance_sheet",
+# Dec 13 batch: owner-only because they are accounting / money-movement history (staff see balances through the aging and rent-roll reports)
+OWNER_KINDS_NEW = {"collections_activity", "activity_consolidation", "autopost_log", "deposit_activity"}
+OWNER_KINDS = OWNER_KINDS_NEW | {"gl", "trial_balance", "bills", "vendors", "checks", "bank_deposits", "income_statement", "budget", "balance_sheet",
                "cash_flow", "owner_statement", "journal", "unknown"}
 TRANSACTIONAL = {"ledger", "receipts", "gl", "journal", "checks", "bank_deposits", "bills", "deposit_batches", "moves", "notices"}
 LEGACY = {"ledger", "receipts", "aging", "recurring", "deposits", "directory", "settings"}
@@ -53,11 +55,15 @@ def kind_from_text(s):
 def audience(kind):
     return "owner" if kind in OWNER_KINDS else "staff"
 
+# raw text of these is never stored: it carries comments, employers, birthdays, license and partial SSN fields (the parsed rows keep names, units and amounts only)
+NO_RAW_LINES = {"A490", "A491", "A492", "A111"}
+CODE_FROM_NAME = re.compile(r"^([A-Z]\d{3})_")
+
 # ---------- masking (mirrors public.looks_sensitive plus phones and emails) ----------
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 PHONES = [re.compile(r"\(\d{3}\)\s*\d{3}-\d{4}"), re.compile(r"(?<!\d)\d{3}[-. ]\d{3}[-. ]\d{4}(?!\d)"), re.compile(r"(?<!\d)\d{10,12}(?!\d)"),
           re.compile(r"(?<![\w/$.,-])\d{3}-\d{4}(?![\w-])"), re.compile(r"\(\d{3}\)")]
-SENS = [re.compile(r"(?<!\d)\d{3}[- ]\d{2}[- ]\d{4}(?!\d)"), re.compile(r"(?<!\d)\d{4}[ -]\d{4}[ -]\d{4}[ -]\d{1,7}(?!\d)"),
+SENS = [re.compile(r"(?<!\d)\d{3}[- ]\d{2}[- ]\d{4}(?!\d)"), re.compile(r"[*xX•]{3}[- ][*xX•]{2}[- ]\d{4}"), re.compile(r"(?<!\d)\d{4}[ -]\d{4}[ -]\d{4}[ -]\d{1,7}(?!\d)"),
         re.compile(r"(?<!\d)\d{4}[ -]\d{6}[ -]\d{5}(?!\d)"), re.compile(r"(?<!\d)\d{13,19}(?!\d)"), re.compile(r"(?<!\d)\d{9}(?!\d)")]
 
 def mask(s):
@@ -113,9 +119,9 @@ def rows_to_text(rows):
     return "\n".join("   ".join("" if c is None else str(c) for c in r) for r in rows)
 
 # ---------- per-row normalisation for pb_report_rows ----------
-RES_KEYS = ("primary_resident", "resident", "prospect_name")
-DATE_KEYS = ("txn_date", "date", "received_date", "date_opened", "lease_end", "move_date")
-AMT_KEYS = ("amount", "amount_due", "total", "lease_rent", "applied_as_of", "balance", "debit", "credit")
+RES_KEYS = ("primary_resident", "resident", "prospect_name", "tenant", "name", "primary")
+DATE_KEYS = ("txn_date", "date", "received_date", "date_opened", "lease_end", "move_date", "lease_start", "changed", "paid_date")
+AMT_KEYS = ("amount", "amount_due", "total", "lease_rent", "applied_as_of", "balance", "debit", "credit", "balance_due", "ending_balance", "unpaid", "total_charges")
 
 def norm_row(kind, r):
     d = dict(r)
@@ -158,9 +164,10 @@ def analyse(path, hint=None, prop=SC):
     except Exception as e:  # noqa
         R.status = "failed"; R.notes.append("could not read: %s" % e.__class__.__name__); R.kind = "unknown"; R.lines = []; return R
     head = "\n".join(text.split("\n")[:15])
-    m = re.search(r"\b([AB]\d{3})\b", head); R.code = m.group(1) if m else (hint.get("code") or None)
+    cn = CODE_FROM_NAME.match(R.file_name)
+    m = re.search(r"\b([ABCW]\d{3})\b", head); R.code = (cn.group(1) if cn else None) or (hint.get("code") or None) or (m.group(1) if m else None)
     R.title = next((l.strip() for l in text.split("\n")[:12] if re.search(r"Report|Listing|Roll|Summary|Occupancy|Ledger|Register|Statement|Balance|Budget|Aging|Receivable|Payable", l)), None)
-    code, fn = pb_pdf.detect_pdf(text)
+    code, fn = pb_pdf.detect_pdf(text, R.code)
     if code: R.code = code
     k = KIND_BY_CODE.get(R.code) if fn else None
     if not k: k = kind_from_text(" ".join(x for x in (hint.get("title"), R.title, R.file_name.replace("-", " ").replace("_", " ")) if x))
@@ -168,7 +175,10 @@ def analyse(path, hint=None, prop=SC):
     # parse
     if fn:
         try:
-            p = fn(text); R.parser = "pb_pdf." + fn.__name__; R.status = "parsed"
+            p = pb_pdf2.call_parser(fn, text, path); R.parser = fn.__module__ + "." + fn.__name__; R.status = "parsed"
+            if fn.__module__ == "pb_pdf2" and p.kind: R.kind = p.kind
+            if R.code == "A410" and re.search(r"future", R.file_name + " " + (hint.get("title") or ""), re.I): R.kind = "rent_roll_future"
+            if R.code == "A530": R.kind = "collections_activity"
             R.as_of = p.as_of; R.period_start = p.period_start; R.period_end = p.period_end
             R.printed_on = getattr(p, "printed_on", None)
             R.printed = p.printed; R.parsed = p.parsed; R.checks = [list(c) for c in p.checks]; R.notes += p.notes
@@ -224,6 +234,8 @@ def analyse(path, hint=None, prop=SC):
     R.audience = audience(R.kind)
     R.lines = []
     page = 1
+    if R.code in NO_RAW_LINES:
+        R.notes.append("raw text not stored for %s (free-text comments / personal fields); parsed rows only" % R.code); return R
     for i, ln in enumerate(text.split("\n")):
         if "\f" in ln: page += ln.count("\f"); ln = ln.replace("\f", "")
         ln = mask(ln.rstrip())
@@ -313,20 +325,51 @@ def files_in(target):
         return sorted(out)
     return [target]
 
+def cross_checks(reps):
+    """Reports from the same day must agree with each other; each tie is added to the report that is checked against the other."""
+    by = {}
+    for R in reps:
+        if R.status == "parsed" and R.as_of: by.setdefault(R.kind, []).append(R)
+    def one(kind): return (by.get(kind) or [None])[0]
+    def tie(R, label, other, a, b):
+        if R is None or other is None or a is None or b is None: return
+        ok = abs(float(a) - float(b)) <= 0.011
+        R.checks.append([label % other.code, ok, b, a])
+    a510, a574, a530, a180, a410, a412, a411, a152 = (one("delinquents_prepaids"), one("open_transactions"), one("collections_activity"), one("aging_items"),
+                                                       one("rent_roll"), one("rent_roll_charges"), one("rent_roll_recurring"), one("lease_account_status"))
+    if a510:
+        g, pp, net = a510.parsed.get("gross_due"), a510.parsed.get("prepaid"), a510.parsed.get("total")
+        for X in (a574,):
+            if X: tie(X, "open charges = %s gross due", a510, X.parsed.get("open_charge"), g); tie(X, "open payments = %s prepaid", a510, X.parsed.get("open_payment"), pp); tie(X, "net open = %s net balance", a510, X.parsed.get("net_open"), net)
+        if a530: tie(a530, "balance due total = %s gross due", a510, a530.parsed.get("balance_due"), g); tie(a530, "prepaid total = %s prepaid", a510, a530.parsed.get("prepaid"), pp)
+        if a180: tie(a180, "unpaid total = %s gross due", a510, a180.parsed.get("unpaid"), g)
+    if a410:
+        if a152: tie(a152, "ending balances = %s balance", a410, a152.parsed.get("ending_balance"), a410.parsed.get("balance"))
+        if a412: tie(a412, "balance = %s balance", a410, a412.parsed.get("balance"), a410.parsed.get("balance")); tie(a412, "market rent = %s market rent", a410, a412.parsed.get("market_rent"), a410.parsed.get("market_rent"))
+        if a411: tie(a411, "market rent = %s market rent", a410, a411.parsed.get("market_rent"), a410.parsed.get("market_rent")); tie(a411, "lease rent = %s lease rent", a410, a411.parsed.get("lease_rent"), a410.parsed.get("lease_rent"))
+
 def run(target, out_dir, check, prop=SC, index=None):
     idx = read_index(index or (os.path.join(target, "index.csv") if os.path.isdir(target) else None))
     reps = []; summary = []
     for f in files_in(target):
-        R = analyse(f, idx.get(os.path.basename(f)), prop); reps.append(R)
+        reps.append(analyse(f, idx.get(os.path.basename(f)), prop))
+    cross_checks(reps)
+    for R in reps:
         bad = sum(1 for c in R.checks if not c[1]); ok = sum(1 for c in R.checks if c[1])
         summary.append({"file": R.file_name, "code": R.code, "kind": R.kind, "audience": R.audience, "status": R.status, "parser": R.parser,
                         "as_of": R.as_of.isoformat() if R.as_of else None, "rows": len(R.legacy[4]) if R.legacy else len(R.rows), "lines": len(R.lines), "checks_ok": ok, "checks_bad": bad,
                         "no_unit_key": sum(1 for r in R.rows if not r.get("unit_key")), "contacts": len(R.contacts),
                         "checks": [[c[0], bool(c[1]), c[2], c[3]] for c in R.checks], "notes": R.notes[:5], "sha256": R.sha})
-    # same file twice (same hash): keep one
-    seen = set(); uniq = []
+    # same file twice (same hash), or the same report saved twice (same code, kind, date and identical parsed rows): keep one
+    seen = set(); uniq = []; sig_seen = {}
     for R in reps:
         if R.sha in seen: continue
+        sig = hsh(R.code, R.kind, R.as_of, json.dumps(R.parsed, sort_keys=True, default=str), json.dumps(sorted(json.dumps(r["data"], sort_keys=True, default=str) for r in R.rows))) if R.rows else None
+        if sig and sig in sig_seen:
+            for sm in summary:
+                if sm["sha256"] == R.sha: sm["duplicate_of"] = sig_seen[sig]
+            continue
+        if sig: sig_seen[sig] = R.file_name
         seen.add(R.sha); uniq.append(R)
     if not check:
         os.makedirs(out_dir, exist_ok=True)
