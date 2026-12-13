@@ -19,7 +19,9 @@
     { id: "tab-mlog", label: "Maintenance log", href: "maintenance-log/", roles: ["admin", "manager", "maintenance", "finance"] },
     { id: "tab-rr", label: "Rent roll", href: "rent-roll/", roles: ["admin", "manager", "finance"] },
     { id: "tab-pay", label: "Payments", href: "payments/", roles: ["admin", "manager", "finance"] },
-    { id: "tab-acct", label: "Accounting", href: "accounting/", roles: ["admin", "manager", "finance"] }
+    { id: "tab-acct", label: "Accounting", href: "accounting/", roles: ["admin", "manager", "finance"] },
+    // Owner view: shown only when public.is_owner() says this login is the owner (the database enforces it either way).
+    { id: "tab-owner", label: "Owner view", href: "owner/", roles: [], owner: true }
   ];
   // ---------- preview/test records ----------
   // Rows made on the preview site (is_preview = true, set by the server from the request origin) are hidden on the live site
@@ -99,8 +101,10 @@
   }
 
   // ---------- role: show the tiles this role can use (+ "new" counts on sub-pages) ----------
-  function applyRole(role) {
+  function applyRole(role, client) {
     SECTIONS.forEach(function (s) { var t = document.getElementById(s.id); if (t) t.hidden = s.roles.indexOf(role) < 0; });
+    var cl = client || (window.SC && SC.sb), ot = document.getElementById("tab-owner");
+    if (ot && cl) cl.rpc("is_owner").then(function (r) { ot.hidden = !(r && r.data === true); });
     if (onIndex || !(window.SC && SC.sb)) return; // staff.js fills counts on /staff/
     SECTIONS.forEach(function (s) {
       if (!s.table || s.roles.indexOf(role) < 0) return;
