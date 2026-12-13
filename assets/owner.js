@@ -168,6 +168,32 @@
     var b = card("bills", "Upcoming bills and due dates", tax ? "Stone Creek property taxes " + money(tax) + " due " + day("2026-12-31") : (dated[0] ? dated[0].title : ""));
     groups(list).forEach(function (g) { b.appendChild(el("h3", null, g[0])); var ul = el("ul", "olist"); g[1].forEach(function (i) { ul.appendChild(itemLi(i)); }); b.appendChild(ul); });
   }
+  // 5b. QuickBooks (read-only book figures refreshed by the qb-sync runner)
+  function qbo() {
+    var q = st.d.qbo, run = q && q.run; if (!run) return;
+    var bills = q.bills || [], scB = bills.filter(function (x) { return x.property === "Stone Creek Apartments"; }), oth = bills.filter(function (x) { return x.property !== "Stone Creek Apartments"; });
+    function sum(l) { return l.reduce(function (a, x) { return a + Number(x.balance || 0); }, 0); }
+    var when = S.when(run.finished_at);
+    var b = card("qbo", "QuickBooks (book figures)", "Refreshed " + when + "; " + bills.length + " open bills " + money(sum(bills)));
+    b.appendChild(el("p", "hint", "Copied from QuickBooks (Cypress) by a read-only refresh. QuickBooks book figures, not bank balances. Nothing is ever written back to QuickBooks."));
+    var ul = el("ul", "olist");
+    (q.bank || []).forEach(function (a) { ul.appendChild(li(a.name + " (account Stone Creek deposits go into)", money(a.balance), "QuickBooks book balance, not the bank balance")); });
+    ul.appendChild(li("Latest deposit in QuickBooks", run.deposit_latest ? day(run.deposit_latest) : "", "Deposits are entered from the bank feed, so this lags the bank"));
+    ul.appendChild(li("Tenant balances in QuickBooks", "None", run.customers_with_balance + " of " + run.customers_active + " customers have a balance; " + run.invoices_since_2025 + " invoices and " + run.payments_since_2025 + " tenant payments since 2025. Tenant balances come from PropertyBoss on the rent roll."));
+    b.appendChild(ul);
+    function list(title, l) {
+      b.appendChild(el("h3", null, title + ": " + l.length + " bills, " + money(sum(l))));
+      var u = el("ul", "olist");
+      l.forEach(function (x) { u.appendChild(li(x.vendor + (x.doc ? " #" + x.doc : ""), money(x.balance), "Due " + (x.due ? day(x.due) : "not set"))); });
+      if (!l.length) u.appendChild(li("None open."));
+      b.appendChild(u);
+    }
+    list("Stone Creek open bills (accounts payable)", scB);
+    list("Other open bills not tied to Stone Creek", oth);
+    var ap = q.ap_balance == null ? null : Math.abs(Number(q.ap_balance));
+    if (ap != null) b.appendChild(el("p", "hint", "QuickBooks accounts payable book balance is " + money(ap) + " against " + money(sum(bills)) + " of open bills; the difference is credits or entries that are not bills. Check with Donna if it matters."));
+    b.appendChild(src("QuickBooks Online (Cypress) via CData SELECT, run #" + run.id, String(run.finished_at).slice(0, 10)));
+  }
   // 6. Insurance
   function insurance() {
     var list = items("insurance"), q = list.filter(function (i) { return i.is_quote; }), qin = q.filter(function (i) { return i.amount != null; }).length;
@@ -248,7 +274,7 @@
     kpi("Owed by tenants", r ? money(r.owed) : "", r ? "Stone Creek, as of " + day(r.as_of) : "");
     kpi("Open work orders", String(d.work_orders.length), "today");
     kpi("Loan items missing", String(lst.filter(function (i) { return i.have === false; }).length), "of " + lst.length);
-    occupancy(); rent(); maint(); workOrders(); bills(); insurance(); leases(); loan(); decisions();
+    occupancy(); rent(); maint(); workOrders(); bills(); qbo(); insurance(); leases(); loan(); decisions();
   }
   function load() {
     return sb.rpc("owner_dashboard").then(function (r) {

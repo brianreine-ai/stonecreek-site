@@ -36,9 +36,10 @@
     k.appendChild(kpi("QB average, full months " + y, S.money(Math.round(avg * 100) / 100)));
     k.appendChild(kpi("Average gap vs scheduled", S.money(Math.round((avg - sched) * 100) / 100)));
     var src = d.src.filter(function (s) { return s.report_code === "QBO_DEP"; })[0];
-    $("cmpnote").textContent = "QuickBooks: Rental Income account, class Stonecreek Apartments" + (src ? ", pulled " + S.day(src.as_of) : "") + ". Rent roll scheduled is today's occupied lease rent (" + occ.length + " units) shown against every month for comparison. PropertyBoss deposits come only from the Sep–Oct 2026 deposit reports we have.";
-    var other = d.qbo.filter(function (r) { return r.property_id === p && r.qbo_account !== "Rental Income"; });
-    $("other").textContent = other.length ? "Also posted to the Stonecreek Apartments class (not rental income, left out above): " + other.map(function (r) { return mname(r.month) + " " + r.qbo_account + " " + S.money(r.amount); }).join("; ") + "." : "";
+    $("cmpnote").textContent = "QuickBooks: Rental Income account, class Stonecreek Apartments" + (d.run ? ", refreshed " + S.when(d.run.finished_at) + ", latest deposit in QuickBooks " + (d.run.deposit_latest ? S.day(d.run.deposit_latest) : "n/a") : (src ? ", pulled " + S.day(src.as_of) : "")) + ". Rent roll scheduled is today's occupied lease rent (" + occ.length + " units) shown against every month for comparison. PropertyBoss deposits come only from the Sep–Oct 2026 deposit reports we have.";
+    var other = d.qbo.filter(function (r) { return r.property_id === p && r.qbo_account !== "Rental Income"; }), oa = {};
+    other.forEach(function (r) { var o = oa[r.qbo_account] || (oa[r.qbo_account] = { t: 0, a: r.month, z: r.month }); o.t += Number(r.amount); if (r.month < o.a) o.a = r.month; if (r.month > o.z) o.z = r.month; });
+    $("other").textContent = Object.keys(oa).length ? "Also posted to the Stonecreek Apartments class (not rental income, left out above): " + Object.keys(oa).map(function (k) { return k + " " + S.money(oa[k].t) + " (" + mname(oa[k].a) + (oa[k].a === oa[k].z ? "" : " to " + mname(oa[k].z)) + ")"; }).join("; ") + "." : "";
     var f = $("mfoot"); f.textContent = ""; var ft = el("tr"); td(ft, y + " YTD"); td(ft, S.money(ytdQ), "num"); td(ft, ""); td(ft, ""); td(ft, ""); td(ft, ""); f.appendChild(ft);
   }
   function start() {
@@ -50,11 +51,15 @@
       sb.from("qbo_account_balances").select("acct_num,name,account_type,balance,note,source_id"),
       sb.from("charge_types").select("property_id,code,name,default_amount,amount_rule,needs_confirmation,qbo_account,active").order("code"),
       sb.from("late_fee_rules").select("property_id,amount,rent_due_day,grace_days,auto_assess,needs_confirmation,notes"),
-      sb.from("data_sources").select("id,name,report_code,as_of,period_start,period_end,row_count,printed_total,notes").order("loaded_at")
+      sb.from("data_sources").select("id,name,report_code,as_of,period_start,period_end,row_count,printed_total,notes").order("loaded_at"),
+      sb.from("qbo_sync_runs").select("id,finished_at,deposit_latest,deposit_lines,income_rows,accounts,classes,open_bills,customers_active,customers_with_balance,invoices_since_2025,payments_since_2025").eq("status", "ok").order("id", { ascending: false }).limit(1),
+      sb.from("qbo_classes").select("qbo_id,name,property_id,active").order("name"),
+      sb.from("qbo_property_map").select("property_id,pattern,note").order("id"),
+      sb.from("qbo_charge_map").select("code,charge_name,mapped_to,fqn,found_in_quickbooks").order("code")
     ]).then(function (z) {
       if (z[2].error) { $("cmpnote").textContent = "Could not load the QuickBooks snapshot for this login."; }
       d.props = z[0].data || []; d.rr = z[1].data || []; d.qbo = z[2].data || []; d.pb = z[3].data || [];
-      d.src = z[7].data || [];
+      d.src = z[7].data || []; d.run = (z[8].data || [])[0] || null; d.cls = z[9].data || []; d.pmap = z[10].data || []; d.cmap = z[11].data || [];
       var fp = $("fprop"); d.props.forEach(function (p) { S.option(fp, p.id, p.name); });
       var sc = d.props.filter(function (p) { return /Stone Creek/i.test(p.name); })[0]; if (sc) fp.value = sc.id;
       fp.addEventListener("change", function () { render(); side(); });
@@ -65,6 +70,16 @@
         $("bal").appendChild(el("p", "hint", "Company-wide QuickBooks balances (all Cypress properties), not bank balances."));
         $("ctypes").textContent = "";
         $("ctypes").appendChild(mini(["Charge", { t: "Amount", num: true }, "QuickBooks account", "Status"], (function () { var all = z[5].data || [], own = {}; all.forEach(function (c) { if (c.property_id === p) own[c.code] = 1; }); return all.filter(function (c) { return c.property_id === p || (!c.property_id && !own[c.code]); }); })().map(function (c) { return [c.name, c.default_amount ? S.money(c.default_amount) : (c.amount_rule || ""), c.qbo_account || "", c.needs_confirmation ? "Confirm with office" : "Confirmed"]; })));
+        var sy = $("qbsync"); sy.textContent = "";
+        if (d.run) {
+          var mc = d.cls.filter(function (c) { return c.property_id === p; }), pat = d.pmap.filter(function (m) { return m.property_id === p; });
+          sy.appendChild(el("p", null, "Last refresh: " + S.when(d.run.finished_at) + " (run #" + d.run.id + "). QuickBooks book figures. Latest deposit in QuickBooks: " + (d.run.deposit_latest ? S.day(d.run.deposit_latest) : "n/a") + ". " + d.run.deposit_lines + " deposit lines read, " + d.run.accounts + " accounts, " + d.run.classes + " classes."));
+          sy.appendChild(el("p", null, "QuickBooks class for this property: " + (mc.length ? mc.map(function (c) { return c.name; }).join(", ") : "none (this property has no QuickBooks class, so no rental income can be matched to it)") + "."));
+          if (pat.length) sy.appendChild(el("p", "hint", "Bills are matched to this property by account name containing: " + pat.map(function (m) { return m.pattern.replace(/%/g, ""); }).join(", ") + "."));
+          sy.appendChild(el("p", "hint", "Tenant balances: QuickBooks has none (" + d.run.customers_with_balance + " of " + d.run.customers_active + " customers have a balance; " + d.run.invoices_since_2025 + " invoices and " + d.run.payments_since_2025 + " tenant payments since 2025). Tenant balances on this site come from the PropertyBoss rent roll."));
+        } else sy.appendChild(el("p", "hint", "No QuickBooks refresh on record."));
+        $("cmap").textContent = "";
+        $("cmap").appendChild(mini(["Charge", "Mapped to", "Found in QuickBooks"], d.cmap.map(function (c) { return [c.charge_name, c.mapped_to || "not mapped yet", c.found_in_quickbooks ? "Yes" : "No"]; })));
         var lf = (z[6].data || []).filter(function (r) { return r.property_id === p; })[0]; $("latefee").textContent = "";
         if (lf) $("latefee").appendChild(el("p", null, "Late fee: " + S.money(lf.amount) + ", rent due day " + lf.rent_due_day + ", grace " + lf.grace_days + " days" + (lf.needs_confirmation ? " (due day and grace still to confirm)" : "") + ". Automatic late fees: " + (lf.auto_assess ? "on" : "off") + "."));
       }
