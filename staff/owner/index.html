@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Owner view | Stone Creek Apartments staff</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#1d4f91">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://dqgvhwyqsyzgwojsnhhd.supabase.co; connect-src 'self' https://dqgvhwyqsyzgwojsnhhd.supabase.co; base-uri 'self'; form-action 'self'">
+<link rel="icon" href="../../favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="../../assets/favicon-32.png">
+<link rel="apple-touch-icon" href="../../apple-touch-icon.png">
+<link rel="stylesheet" href="../../assets/forms.css">
+<link rel="stylesheet" href="../../assets/staff.css">
+<link rel="stylesheet" href="../../assets/rentroll.css">
+<link rel="stylesheet" href="../../assets/pms.css">
+<link rel="stylesheet" href="../../assets/owner.css">
+</head>
+<body>
+<header>
+ <div class="wrap">
+  <a href="../../" aria-label="Stone Creek Apartments home"><img src="../../assets/logo.jpg" alt="Stone Creek Apartments logo" width="409" height="152"></a>
+  <div class="who" id="who" hidden><span id="whoname"></span> <a class="btn btn-ghost" href="../">Office</a></div>
+ </div>
+</header>
+
+<main class="wrap">
+ <div id="loading" class="lead">Loading...</div>
+ <section id="needsignin" hidden><h1>Owner view</h1><div class="box warn">Please sign in on the <a href="../">staff page</a> first, then come back here.</div></section>
+ <section id="nostaff" hidden><h1>Owner view</h1><div class="box warn">This page is for the owner's login only.</div></section>
+ <section id="app" hidden>
+  <nav id="staffnav"></nav>
+  <div id="notowner" class="box warn" hidden>This page is for the owner's login only.</div>
+  <div id="owner" hidden>
+   <h1>Owner view</h1>
+   <p class="hint">Only your login can see this page. Every number shows where it came from and its date. Blank means we don't have it yet.</p>
+   <div id="okpis" class="okpis"></div>
+   <div id="cards"></div>
+   <p class="hint" id="loadedat"></p>
+   <button type="button" class="btn btn-ghost" id="refresh">Refresh</button>
+  </div>
+  <div id="errbox" class="box danger" hidden></div>
+ </section>
+</main>
+
+<footer><div class="wrap">Owner area. Never type Social Security, bank or card numbers anywhere.</div></footer>
+
+<script src="../../assets/config.js"></script>
+<script src="../../assets/vendor/supabase-js-2.120.0.umd.js"></script>
+<script src="../../assets/sc-common.js"></script>
+<script src="../../assets/staff-nav.js"></script>
+<script src="../../assets/owner.js"></script>
+</body>
+</html>

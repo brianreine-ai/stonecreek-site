@@ -165,7 +165,7 @@
     $("tab-rr").hidden = ["admin", "manager", "finance"].indexOf(state.role) < 0;
     $("tab-wo").hidden = ["admin", "manager", "maintenance", "finance"].indexOf(state.role) < 0;
     $("tab-acct").hidden = ["admin", "manager", "finance"].indexOf(state.role) < 0;
-    if (window.SCNav) window.SCNav.applyRole(state.role);
+    if (window.SCNav) window.SCNav.applyRole(state.role, sb);
     $("q").oninput = function () { renderList(); };
     $("tab-app").onclick = function () { openTab("application"); };
     $("tab-mnt").onclick = function () { openTab("maintenance"); };
