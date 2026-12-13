@@ -36,7 +36,7 @@
     document.title = "Unit " + (u.label || "") + " | Stone Creek Apartments staff";
     var cur = (d.leases || []).filter(function (l) { return l.is_current; })[0];
     var top = card("Summary");
-    facts(top, [["Status", u.status], ["Floor plan", u.floor_plan], ["Bedrooms / baths", u.bedrooms != null ? u.bedrooms + " / " + (u.bathrooms || "") : ""], ["Square feet", u.sq_ft],
+    facts(top, [["Status", u.status], ["Floor plan", u.floor_plan], ["Bedrooms", u.bedrooms], ["Baths", u.bathrooms], ["Square feet", u.sq_ft],
                 ["Market rent", u.market_rent != null ? SC.money(u.market_rent) : ""], ["Lease", cur ? SC.day(cur.start_date) + " to " + SC.day(cur.end_date) : "No current lease"],
                 ["Lease rent", cur && cur.lease_rent != null ? SC.money(cur.lease_rent) : ""], ["Deposit held", cur && cur.deposit_held != null ? SC.money(cur.deposit_held) : ""],
                 ["Balance", cur && cur.balance != null ? SC.money(cur.balance) + (cur.balance_as_of ? " (as of " + SC.day(cur.balance_as_of) + ")" : "") : ""], ["Notes", u.notes]]);
