@@ -21,6 +21,12 @@
     var label = S.unitLabel(r.building, r.unit_number);
     var h = el("h1", null, "Unit " + label); h.id = "up-title"; b.appendChild(h);
     b.appendChild(el("p", "lead", [r.property_name, r.building, r.floor_plan, r.sq_ft ? Number(r.sq_ft).toLocaleString("en-US") + " sq ft" : "", (r.bedrooms != null ? r.bedrooms + " bd / " + r.bathrooms + " ba" : ""), r.status === "vacant" ? "Vacant" : "Occupied"].filter(Boolean).join("  ·  ")));
+    var uid = r.unit_id || r.id;
+    if (uid && /^[0-9a-f-]{36}$/i.test(uid)) {
+      var full = el("a", "btn btn-ghost", "Full unit page: ledger, receipts, deposits, lease history");
+      full.href = (/\/staff\/(index\.html)?$/.test(location.pathname) ? "unit/" : "../unit/") + "?u=" + encodeURIComponent(uid);
+      b.appendChild(full);
+    }
     var lc = card("Lease"), dl = el("dl", "facts");
     if (r.lease_id) {
       S.fact(dl, "Start", S.day(r.start_date)); S.fact(dl, "End", S.day(r.end_date)); S.fact(dl, "Lease rent", S.money(r.lease_rent));

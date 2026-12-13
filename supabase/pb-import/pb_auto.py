@@ -1,0 +1,349 @@
+"""Auto mode for import_pb.py: take every PropertyBoss export in a folder (PDF, CSV, Excel), work out what each one is,
+parse it, and write idempotent SQL for pb_reports / pb_report_lines / pb_report_rows (plus the older pb_* tables for
+ledgers, receipts, aging, recurring charges and deposits).
+
+Privacy: phones, emails and SSN/card-like digit runs are masked in stored text and row data. Phones/emails from
+lease listings go to a separate *_contacts.sql (resident_contacts, admin/manager only) that is applied on purpose.
+Accounting reports are audience 'owner' (Brian only); unknown reports default to 'owner' too.
+"""
+import csv, datetime as dt, hashlib, json, os, re, subprocess, uuid
+
+import pb_pdf
+
+SC = "stone-creek"
+OTHER_CODES = {"Sugarmill": "sugarmill", "606 Cold Water Creek": "606-cold-water-creek", "Frank Pichon": "frank-pichon", "Sawmill Rd": "sawmill-rd"}
+
+KIND_BY_CODE = {"A410": "rent_roll", "A411": "rent_roll_recurring", "A158": "lease_listing", "A140": "expirations", "A310": "occupancy",
+                "A135": "vacancy", "A450": "community_status", "A578": "open_items", "B320": "receipts_by_charge", "B525": "deposit_batches"}
+OWNER_KINDS = {"gl", "trial_balance", "bills", "vendors", "checks", "bank_deposits", "income_statement", "budget", "balance_sheet",
+               "cash_flow", "owner_statement", "journal", "unknown"}
+TRANSACTIONAL = {"ledger", "receipts", "gl", "journal", "checks", "bank_deposits", "bills", "deposit_batches", "moves", "notices"}
+LEGACY = {"ledger", "receipts", "aging", "recurring", "deposits", "directory", "settings"}
+
+# order matters: specific before general; accounting words before tenant words that overlap
+NAME_RULES = [
+    (r"trial\s*balance", "trial_balance"), (r"general\s*ledger|\bg/?l\b|gl detail|gl summary", "gl"), (r"journal", "journal"),
+    (r"accounts?\s*payable|\bbills?\b|\ba/?p\b|invoice|payables", "bills"), (r"vendor", "vendors"),
+    (r"check\s*register|checks?\s*written|disbursement|check\s*list", "checks"),
+    (r"bank\s*(deposit|rec|statement|register)|reconcil", "bank_deposits"),
+    (r"income\s*statement|profit|p\s*&\s*l|operating\s*statement|statement of operations", "income_statement"),
+    (r"budget", "budget"), (r"balance\s*sheet", "balance_sheet"), (r"cash\s*flow", "cash_flow"),
+    (r"owner\s*(statement|report|distribution)", "owner_statement"),
+    (r"rent\s*roll.*(repeat|recur|reoccur)|(repeat|recur|reoccur).*rent\s*roll", "rent_roll_recurring"),
+    (r"rent\s*roll", "rent_roll"),
+    (r"tenant\s*ledger|resident\s*ledger|resident\s*(history|statement)|tenant\s*statement|transaction\s*history|\bledger", "ledger"),
+    (r"deposit\s*summary|receipts?\s*by\s*charge", "receipts_by_charge"),
+    (r"transactions?\s*for\s*deposit|deposit\s*(list|register|batch)", "deposit_batches"),
+    (r"receipt|payments?\s*received|payment\s*(list|register)", "receipts"),
+    (r"aged|aging|delinquen", "aging"), (r"open\s*items|accounts?\s*receivable|\ba/?r\b", "open_items"),
+    (r"(repeat|recur|reoccur)\w*\s*charge", "recurring"),
+    (r"security\s*deposit|deposits?\s*held|pet\s*deposit", "deposits"),
+    (r"move[-\s]*(in|out)|moves", "moves"), (r"notice|renewal", "notices"),
+    (r"late\s*fee|fee\s*setting|settings", "settings"), (r"lease\s*history|prior\s*leases?", "lease_history"),
+    (r"expir", "expirations"), (r"vacan", "vacancy"), (r"occupan", "occupancy"), (r"community\s*status", "community_status"),
+    (r"directory|contact|phone", "directory"), (r"lease\s*listing|unit.*tenant.*info|tenant\s*info", "lease_listing"),
+]
+
+def kind_from_text(s):
+    s = (s or "").lower()
+    for rx, k in NAME_RULES:
+        if re.search(rx, s): return k
+    return None
+
+def audience(kind):
+    return "owner" if kind in OWNER_KINDS else "staff"
+
+# ---------- masking (mirrors public.looks_sensitive plus phones and emails) ----------
+EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+PHONES = [re.compile(r"\(\d{3}\)\s*\d{3}-\d{4}"), re.compile(r"(?<!\d)\d{3}[-. ]\d{3}[-. ]\d{4}(?!\d)"), re.compile(r"(?<!\d)\d{10,12}(?!\d)"),
+          re.compile(r"(?<![\w/$.,-])\d{3}-\d{4}(?![\w-])"), re.compile(r"\(\d{3}\)")]
+SENS = [re.compile(r"(?<!\d)\d{3}[- ]\d{2}[- ]\d{4}(?!\d)"), re.compile(r"(?<!\d)\d{4}[ -]\d{4}[ -]\d{4}[ -]\d{1,7}(?!\d)"),
+        re.compile(r"(?<!\d)\d{4}[ -]\d{6}[ -]\d{5}(?!\d)"), re.compile(r"(?<!\d)\d{13,19}(?!\d)"), re.compile(r"(?<!\d)\d{9}(?!\d)")]
+
+def mask(s):
+    if s is None: return None
+    s = EMAIL.sub("[email]", str(s))
+    for rx in SENS: s = rx.sub("[masked]", s)
+    for rx in PHONES: s = rx.sub("[phone]", s)
+    return s
+
+def mask_obj(o):
+    if isinstance(o, dict): return {k: mask_obj(v) for k, v in o.items() if k not in ("phones", "emails", "x")}
+    if isinstance(o, list): return [mask_obj(v) for v in o]
+    if isinstance(o, str): return mask(o)
+    if isinstance(o, (dt.date, dt.datetime)): return o.isoformat()
+    return o
+
+# ---------- SQL helpers ----------
+def q(v):
+    if v is None: return "null"
+    if isinstance(v, bool): return "true" if v else "false"
+    if isinstance(v, (int, float)): return repr(round(float(v), 2)) if isinstance(v, float) else str(v)
+    if isinstance(v, (dt.date, dt.datetime)): return "'%s'" % v.isoformat()
+    return "'" + str(v).replace("'", "''") + "'"
+
+def qd(v): return "null::date" if not v else "'%s'::date" % (v.isoformat() if hasattr(v, "isoformat") else v)
+def qj(o): return q(json.dumps(o, default=str, sort_keys=True)) + "::jsonb"
+def hsh(*p): return hashlib.sha1("|".join("" if x is None else str(x) for x in p).encode()).hexdigest()
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""): h.update(b)
+    return h.hexdigest()
+
+def date_in_name(name):
+    m = re.search(r"(20\d\d)-(\d\d)-(\d\d)", name)
+    if m: return dt.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+    m = re.search(r"(\d{1,2})[-_.](\d{1,2})[-_.](20\d\d)", name)
+    if m:
+        try: return dt.date(int(m.group(3)), int(m.group(1)), int(m.group(2)))
+        except ValueError: return None
+    return None
+
+# ---------- reading ----------
+def pdf_text(path):
+    return subprocess.run(["pdftotext", "-layout", path, "-"], capture_output=True, text=True, check=True).stdout
+
+def table_rows(path):
+    import import_pb
+    return import_pb.read_rows(path)
+
+def rows_to_text(rows):
+    return "\n".join("   ".join("" if c is None else str(c) for c in r) for r in rows)
+
+# ---------- per-row normalisation for pb_report_rows ----------
+RES_KEYS = ("primary_resident", "resident", "prospect_name")
+DATE_KEYS = ("txn_date", "date", "received_date", "date_opened", "lease_end", "move_date")
+AMT_KEYS = ("amount", "amount_due", "total", "lease_rent", "applied_as_of", "balance", "debit", "credit")
+
+def norm_row(kind, r):
+    d = dict(r)
+    res = None
+    for k in RES_KEYS:
+        if d.get(k): res = d[k]; break
+    if res is None and isinstance(d.get("res"), list) and d["res"]: res = d["res"][0].get("name")
+    if isinstance(d.get("res"), list):
+        d["residents"] = [{"name": x.get("name"), "phones": len(x.get("phones", [])), "emails": len(x.get("emails", []))} for x in d.pop("res")]
+    td = None
+    for k in DATE_KEYS:
+        if d.get(k): td = d[k]; break
+    amt = None
+    for k in AMT_KEYS:
+        if isinstance(d.get(k), (int, float)): amt = d[k]; break
+    uk = d.get("unit_key")
+    return {"unit_key": uk, "unit_text": d.get("unit_text"), "resident": res, "txn_date": td, "amount": amt, "data": mask_obj(d)}
+
+# ---------- one file ----------
+class Report:
+    pass
+
+def analyse(path, hint=None, prop=SC):
+    """Return a Report with everything needed for SQL and the --check summary."""
+    R = Report(); R.path = path; R.file_name = os.path.basename(path); R.sha = sha256(path)
+    R.id = str(uuid.uuid5(uuid.NAMESPACE_URL, "stonecreek/pb/" + R.sha)); R.property = prop
+    R.code = None; R.kind = None; R.title = None; R.parser = None; R.status = "raw"; R.rows = []; R.legacy = None
+    R.as_of = R.period_start = R.period_end = R.printed_on = None; R.printed = {}; R.parsed = {}; R.checks = []; R.notes = []
+    R.contacts = []; R.pages = None
+    ext = os.path.splitext(path)[1].lower()
+    hint = hint or {}
+    try:
+        if ext == ".pdf":
+            text = pdf_text(path); R.pages = text.count("\f") + (1 if text.strip() else 0)
+        elif ext in (".csv", ".xlsx", ".xlsm", ".xls", ".txt"):
+            if ext == ".txt": text = open(path, encoding="utf-8", errors="replace").read(); trows = None
+            else: trows = table_rows(path); text = rows_to_text(trows)
+        else:
+            R.status = "failed"; R.notes.append("unsupported file type " + ext); R.kind = "unknown"; R.lines = []; return R
+    except Exception as e:  # noqa
+        R.status = "failed"; R.notes.append("could not read: %s" % e.__class__.__name__); R.kind = "unknown"; R.lines = []; return R
+    head = "\n".join(text.split("\n")[:15])
+    m = re.search(r"\b([AB]\d{3})\b", head); R.code = m.group(1) if m else (hint.get("code") or None)
+    R.title = next((l.strip() for l in text.split("\n")[:12] if re.search(r"Report|Listing|Roll|Summary|Occupancy|Ledger|Register|Statement|Balance|Budget|Aging|Receivable|Payable", l)), None)
+    code, fn = pb_pdf.detect_pdf(text)
+    if code: R.code = code
+    k = KIND_BY_CODE.get(R.code) if fn else None
+    if not k: k = kind_from_text(" ".join(x for x in (hint.get("title"), R.title, R.file_name.replace("-", " ").replace("_", " ")) if x))
+    R.kind = k or "unknown"
+    # parse
+    if fn:
+        try:
+            p = fn(text); R.parser = "pb_pdf." + fn.__name__; R.status = "parsed"
+            R.as_of = p.as_of; R.period_start = p.period_start; R.period_end = p.period_end
+            R.printed_on = getattr(p, "printed_on", None)
+            R.printed = p.printed; R.parsed = p.parsed; R.checks = [list(c) for c in p.checks]; R.notes += p.notes
+            rows = p.rows
+            if R.kind == "lease_listing":
+                for r in rows:
+                    for i, x in enumerate(r.get("res", [])):
+                        R.contacts.append({"unit_key": r.get("unit_key"), "name": x["name"], "role": "primary" if i == 0 else "co_tenant",
+                                           "phones": [ph["value"] for ph in x.get("phones", [])], "emails": x.get("emails", [])})
+            R.rows = [dict(norm_row(R.kind, r), kind=R.kind) for r in rows]
+            for r in p.extra.get("recurring", []) if isinstance(p.extra.get("recurring"), list) else []:
+                R.rows.append(dict(norm_row("recurring", r), kind="recurring"))
+        except Exception as e:  # noqa
+            R.status = "failed"; R.notes.append("parser error: %s: %s" % (e.__class__.__name__, str(e)[:200]))
+    elif ext in (".csv", ".xlsx", ".xlsm", ".xls") and trows:
+        import import_pb
+        if R.kind in LEGACY:
+            try:
+                hi = import_pb.find_header(trows, R.kind); mp = import_pb.map_cols(trows[hi], R.kind)
+                miss = [f for f in import_pb.REQUIRED.get(R.kind, []) if mp.get(f) is None]
+                if not miss:
+                    class A: pass
+                    a = A(); a.property = prop; a.period_start = None; a.period_end = None
+                    a.as_of = ((pb_pdf.pdate(hint["as_of"]) if hint.get("as_of") else None) or date_in_name(R.file_name) or dt.date.today()).isoformat()
+                    data = import_pb.build(R.kind, trows, hi, mp, a)
+                    R.legacy = (trows, hi, mp, a, data); R.parser = "import_pb." + R.kind; R.status = "parsed"
+                    R.as_of = dt.date.fromisoformat(a.as_of)
+                    R.parsed = {"rows": len(data)}
+                    for kk in ("amount", "total"):
+                        if data and kk in data[0]: R.parsed["sum_" + kk] = round(sum(x[kk] for x in data), 2)
+            except Exception as e:  # noqa
+                R.notes.append("legacy mapping failed: %s" % e.__class__.__name__)
+        if R.status != "parsed":
+            hi = next((i for i, r in enumerate(trows[:40]) if sum(1 for c in r if isinstance(c, str) and c.strip() and not re.match(r"^[\d$,.()-]+$", c.strip())) >= 3), None)
+            if hi is not None:
+                hdr = [re.sub(r"\s+", " ", str(c or "")).strip() or "col%d" % j for j, c in enumerate(trows[hi])]
+                for r in trows[hi + 1:]:
+                    if not any(c not in (None, "") for c in r): continue
+                    d = {hdr[j]: (c.isoformat() if hasattr(c, "isoformat") else c) for j, c in enumerate(r) if j < len(hdr) and c not in (None, "")}
+                    lk = {re.sub(r"[^a-z]", "", k.lower()): v for k, v in d.items()}
+                    row = {"unit_text": lk.get("unit") or lk.get("unitnumber") or lk.get("unitsleases"), "data": d}
+                    row["unit_key"] = import_pb.unit_key(row["unit_text"]) if row["unit_text"] else None
+                    td = next((import_pb.pdate(lk[x]) for x in ("date", "txndate", "transactiondate", "postdate", "checkdate", "duedate", "invoicedate") if lk.get(x)), None)
+                    amt = next((import_pb.money(lk[x]) for x in ("amount", "total", "net", "balance", "debit", "credit", "actual") if lk.get(x) not in (None, "")), None)
+                    R.rows.append({"kind": R.kind, "unit_key": row["unit_key"], "unit_text": row["unit_text"], "resident": lk.get("name") or lk.get("resident") or lk.get("tenant"),
+                                   "txn_date": td, "amount": amt, "data": mask_obj(d)})
+                R.parser = "generic_table"; R.status = "parsed" if R.rows else "raw"
+                R.parsed = {"rows": len(R.rows), "amount": round(sum(r["amount"] or 0 for r in R.rows), 2)}
+    if not R.as_of:
+        R.as_of = (pb_pdf.pdate(hint["as_of"]) if hint.get("as_of") else None) or R.period_end or date_in_name(R.file_name)
+    if not R.as_of:
+        m = re.search(r"As of (\d{1,2}/\d{1,2}/\d{4})", text); R.as_of = pb_pdf.pdate(m.group(1)) if m else None
+    R.audience = audience(R.kind)
+    R.lines = []
+    page = 1
+    for i, ln in enumerate(text.split("\n")):
+        if "\f" in ln: page += ln.count("\f"); ln = ln.replace("\f", "")
+        ln = mask(ln.rstrip())
+        if ln.strip(): R.lines.append((i + 1, page, ln))
+    return R
+
+# ---------- SQL for one report ----------
+def unit_sql(alias="v"):
+    other = " ".join("when %s.unit_key = %s then (select u.id from public.units u join public.properties pp on pp.id = u.property_id where pp.code = %s order by u.unit_number limit 1)"
+                     % (alias, q(k), q(c)) for k, c in OTHER_CODES.items())
+    return "case %s else public.match_unit((select id from public.properties where code = %s), %s.unit_key) end" % (other, q(SC), alias)
+
+def report_sql(R, chunk_rows=500, chunk_lines=1500):
+    out = []
+    cols = "id, property_id, code, kind, title, file_name, sha256, as_of, period_start, period_end, printed_on, audience, parser, status, row_count, pages, printed, parsed, checks, notes"
+    vals = ", ".join([q(R.id), "(select id from public.properties where code = %s)" % q(R.property), q(R.code), q(R.kind), q(mask(R.title)), q(mask(R.file_name)), q(R.sha),
+                      qd(R.as_of), qd(R.period_start), qd(R.period_end), qd(R.printed_on), q(R.audience), q(R.parser), q(R.status),
+                      str(len(R.legacy[4]) if R.legacy else len(R.rows)), str(R.pages or 0) if R.pages else "null", qj(mask_obj(R.printed)), qj(mask_obj(R.parsed)),
+                      qj(mask_obj(R.checks)), qj(mask_obj(R.notes[:50]))])
+    s = ("insert into public.pb_reports (%s) values (%s)\non conflict (sha256) do update set code = excluded.code, kind = excluded.kind, title = excluded.title, "
+         "as_of = excluded.as_of, period_start = excluded.period_start, period_end = excluded.period_end, printed_on = excluded.printed_on, audience = excluded.audience, "
+         "parser = excluded.parser, status = excluded.status, row_count = excluded.row_count, pages = excluded.pages, printed = excluded.printed, parsed = excluded.parsed, "
+         "checks = excluded.checks, notes = excluded.notes, loaded_at = now();\n" % (cols, vals))
+    if R.audience == "staff":
+        s += ("insert into public.data_sources (id, name, report_code, as_of, period_start, period_end, row_count, property_id) values (%s, %s, %s, %s, %s, %s, %d, "
+              "(select id from public.properties where code = %s)) on conflict (id) do update set row_count = excluded.row_count, loaded_at = now();\n"
+              % (q(R.id), q("PropertyBoss %s %s (%s)" % (R.code or "", R.kind, mask(R.file_name))), q(R.code or R.kind.upper()), qd(R.as_of), qd(R.period_start), qd(R.period_end),
+                 len(R.rows), q(R.property)))
+    out.append(s)
+    for i in range(0, len(R.lines), chunk_lines):
+        part = R.lines[i:i + chunk_lines]
+        out.append("insert into public.pb_report_lines (report_id, line_no, page, text) values\n" +
+                   ",\n".join("(%s, %d, %d, %s)" % (q(R.id), n, pg, q(t)) for n, pg, t in part) + "\non conflict (report_id, line_no) do update set text = excluded.text, page = excluded.page;\n")
+    seen = {}; rows = []
+    for n, r in enumerate(R.rows):
+        if r["kind"] in TRANSACTIONAL:
+            key = (r["kind"], R.property, r["unit_key"], r["txn_date"], r["amount"], json.dumps(r["data"], sort_keys=True, default=str))
+            seen[key] = seen.get(key, 0) + 1; rh = hsh(*key, seen[key])
+        else:
+            rh = hsh(R.sha, r["kind"], n)
+        rows.append((n, r, rh))
+    for i in range(0, len(rows), chunk_rows):
+        part = rows[i:i + chunk_rows]
+        vals = ",\n".join("(%d, %s, %s, %s, %s, %s, %s::numeric, %s, %s)" % (n, q(r["kind"]), q(r["unit_key"]), q(mask(r["unit_text"])), q(mask(r["resident"])),
+                                                                             qd(r["txn_date"]), q(r["amount"]), qj(r["data"]), q(rh)) for n, r, rh in part)
+        conflict = ("do nothing" if part[0][1]["kind"] in TRANSACTIONAL else
+                    "do update set row_no = excluded.row_no, kind = excluded.kind, unit_id = excluded.unit_id, lease_id = excluded.lease_id, unit_key = excluded.unit_key, "
+                    "unit_text = excluded.unit_text, resident = excluded.resident, txn_date = excluded.txn_date, amount = excluded.amount, data = excluded.data")
+        out.append("with v (row_no, kind, unit_key, unit_text, resident, txn_date, amount, data, row_hash) as (values\n%s),\n"
+                   "m as (select v.*, %s uid from v)\n"
+                   "insert into public.pb_report_rows (report_id, row_no, kind, property_id, unit_id, lease_id, unit_key, unit_text, resident, txn_date, amount, data, row_hash)\n"
+                   "select %s, m.row_no, m.kind, coalesce((select u.property_id from public.units u where u.id = m.uid), (select id from public.properties where code = %s)), m.uid,\n"
+                   "  (select l.id from public.leases l where l.unit_id = m.uid and l.is_current limit 1), m.unit_key, m.unit_text, m.resident, m.txn_date, m.amount, m.data, m.row_hash from m\n"
+                   "on conflict (row_hash) %s;\n" % (vals, unit_sql("v"), q(R.id), q(R.property), conflict))
+    if not any(r[1]["kind"] in TRANSACTIONAL for r in rows):
+        out.append("delete from public.pb_report_rows where report_id = %s and row_no >= %d;\n" % (q(R.id), len(rows)))
+    return out
+
+def contacts_sql(R):
+    """Optional: add phones/emails from a lease listing to resident_contacts (admin/manager only). Never runs by itself."""
+    import import_pb
+    class A: pass
+    a = A(); a.property = R.property; a.as_of = R.as_of.isoformat() if R.as_of else None
+    rows = [{"unit_key": c["unit_key"], "name": c["name"], "role": c["role"], "phones": c["phones"], "emails": c["emails"]} for c in R.contacts if c["unit_key"]]
+    return import_pb.directory_sql(rows, R.id, a)
+
+def read_index(path):
+    hints = {}
+    if not path or not os.path.exists(path): return hints
+    with open(path, newline="", encoding="utf-8-sig") as f:
+        for row in csv.DictReader(f):
+            lk = {re.sub(r"[^a-z]", "", (k or "").lower()): (v or "").strip() for k, v in row.items()}
+            fn = next((lk[k] for k in ("file", "filename", "path", "filepath", "name") if lk.get(k)), None)
+            if not fn: continue
+            hints[os.path.basename(fn)] = {"code": next((lk[k] for k in ("code", "reportcode", "reportid") if lk.get(k)), None),
+                                           "title": next((lk[k] for k in ("report", "reportname", "title", "description") if lk.get(k)), None),
+                                           "as_of": next((lk[k] for k in ("asof", "date", "reportdate", "periodend") if lk.get(k)), None)}
+    return hints
+
+def files_in(target):
+    if os.path.isdir(target):
+        out = []
+        for root, _, fs in os.walk(target):
+            for f in fs:
+                if f.lower() == "index.csv" or f.startswith("."): continue
+                if os.path.splitext(f)[1].lower() in (".pdf", ".csv", ".xlsx", ".xlsm", ".xls"): out.append(os.path.join(root, f))
+        return sorted(out)
+    return [target]
+
+def run(target, out_dir, check, prop=SC, index=None):
+    idx = read_index(index or (os.path.join(target, "index.csv") if os.path.isdir(target) else None))
+    reps = []; summary = []
+    for f in files_in(target):
+        R = analyse(f, idx.get(os.path.basename(f)), prop); reps.append(R)
+        bad = sum(1 for c in R.checks if not c[1]); ok = sum(1 for c in R.checks if c[1])
+        summary.append({"file": R.file_name, "code": R.code, "kind": R.kind, "audience": R.audience, "status": R.status, "parser": R.parser,
+                        "as_of": R.as_of.isoformat() if R.as_of else None, "rows": len(R.legacy[4]) if R.legacy else len(R.rows), "lines": len(R.lines), "checks_ok": ok, "checks_bad": bad,
+                        "no_unit_key": sum(1 for r in R.rows if not r.get("unit_key")), "contacts": len(R.contacts),
+                        "checks": [[c[0], bool(c[1]), c[2], c[3]] for c in R.checks], "notes": R.notes[:5], "sha256": R.sha})
+    # same file twice (same hash): keep one
+    seen = set(); uniq = []
+    for R in reps:
+        if R.sha in seen: continue
+        seen.add(R.sha); uniq.append(R)
+    if not check:
+        os.makedirs(out_dir, exist_ok=True)
+        for i, R in enumerate(uniq):
+            base = "%03d_%s_%s" % (i + 1, (R.code or R.kind), re.sub(r"[^A-Za-z0-9]+", "-", os.path.splitext(R.file_name)[0])[:50])
+            for j, c in enumerate(report_sql(R)):
+                open(os.path.join(out_dir, "%s_%02d.sql" % (base, j + 1)), "w", encoding="utf-8").write(c)
+            if R.legacy:
+                import import_pb
+                trows, hi, mp, a, data = R.legacy
+                chunks = (import_pb.directory_sql(data, R.id, a) if R.kind == "directory" else import_pb.settings_sql(data, R.id, a) if R.kind == "settings"
+                          else import_pb.table_sql(R.kind, data, R.id, a))
+                for j, c in enumerate(chunks):
+                    open(os.path.join(out_dir, "%s_legacy_%02d.sql" % (base, j + 1)), "w", encoding="utf-8").write(c)
+            if R.contacts:
+                os.makedirs(os.path.join(out_dir, "contacts"), exist_ok=True)
+                for j, c in enumerate(contacts_sql(R)):
+                    open(os.path.join(out_dir, "contacts", "%s_contacts_%02d.sql" % (base, j + 1)), "w", encoding="utf-8").write(c)
+        json.dump(summary, open(os.path.join(out_dir, "manifest.json"), "w"), indent=1, default=str)
+    return summary

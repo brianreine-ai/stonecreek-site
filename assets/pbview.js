@@ -1,0 +1,332 @@
+// PropertyBoss replacement pages: one engine, page config by <body data-page>.
+// Reads pb_reports / pb_report_rows / pb_report_lines and the older pb_* tables. Row level security decides what comes back:
+// staff pages = admin/manager/finance; owner pages = public.is_owner() only (never the admin role).
+(function () {
+  "use strict";
+  var SC = window.SC, $ = SC.$, el = SC.el;
+  var SCP = "738c2aee-0299-40fc-819f-7af72467b380"; // Stone Creek property id
+  var PAGE = document.body.getAttribute("data-page");
+  var WAIT = "Waiting on PropertyBoss export";
+
+  // ---------- data ----------
+  function fetchAll(make) {
+    var out = [];
+    function step(i) {
+      return make(i, i + 999).then(function (r) {
+        if (r.error) throw r.error;
+        out = out.concat(r.data || []);
+        return (r.data || []).length === 1000 && out.length < 20000 ? step(i + 1000) : out;
+      });
+    }
+    return step(0);
+  }
+  var latestCache = {};
+  function latest(kind) {
+    if (latestCache[kind]) return latestCache[kind];
+    latestCache[kind] = SC.sb.from("pb_latest_reports").select("*").eq("kind", kind).then(function (r) {
+      if (r.error) throw r.error;
+      var d = r.data || [];
+      return d.filter(function (x) { return x.property_id === SCP; })[0] || d[0] || null;
+    });
+    return latestCache[kind];
+  }
+  var COLS_R = "row_no,kind,unit_id,unit_key,unit_text,resident,txn_date,amount,data,report_id";
+  function rowsOf(rep, kind) {
+    return fetchAll(function (a, b) {
+      var q = SC.sb.from("pb_report_rows").select(COLS_R).eq("report_id", rep.id);
+      if (kind) q = q.eq("kind", kind);
+      return q.order("row_no").range(a, b);
+    });
+  }
+  function rowsKind(kind) {
+    return fetchAll(function (a, b) {
+      return SC.sb.from("pb_report_rows").select(COLS_R).eq("kind", kind).order("txn_date", { ascending: false, nullsFirst: false }).order("id").range(a, b);
+    });
+  }
+  function table(name, cols, order) {
+    return fetchAll(function (a, b) { var q = SC.sb.from(name).select(cols || "*"); if (order) q = q.order(order, { ascending: false }); return q.range(a, b); });
+  }
+  // a tab that shows the latest report of a kind
+  function fromLatest(kind, cols, filter, rowKind) {
+    return function () {
+      return latest(kind).then(function (rep) {
+        if (!rep) return { rows: [], cols: cols, rep: null };
+        return rowsOf(rep, rowKind || kind).then(function (rows) { return { rows: filter ? rows.filter(filter) : rows, cols: cols, rep: rep }; });
+      });
+    };
+  }
+  function fromKind(kind, cols) {
+    return function () { return rowsKind(kind).then(function (rows) { return { rows: rows, cols: cols || auto(rows), rep: null, many: true }; }); };
+  }
+
+  // ---------- columns ----------
+  function C(k, l, t) { return { k: k, l: l, t: t || "text" }; }
+  var UNIT = C("unit", "Unit", "unit");
+  function val(r, k) {
+    if (k === "unit") return r.unit_key || (r.data && r.data.unit_text) || r.unit_text || "";
+    if (k.indexOf("data.") === 0) { var v = r.data; k.slice(5).split(".").forEach(function (p) { v = v == null ? null : v[p]; }); return v; }
+    return r[k];
+  }
+  function fmt(v, t) {
+    if (v == null || v === "") return "";
+    if (t === "money") return isNaN(Number(v)) ? String(v) : SC.money(Number(v));
+    if (t === "date") return SC.day(v);
+    if (t === "bool") return v === true ? "Yes" : v === false ? "" : String(v);
+    if (t === "names") return (v || []).map(function (x) { return x && x.name ? x.name : x; }).join("; ");
+    if (Array.isArray(v)) return v.filter(function (x) { return x != null; }).join(", ");
+    if (typeof v === "object") return Object.keys(v).map(function (k) { return k + ": " + v[k]; }).join("; ");
+    return String(v);
+  }
+  var MONEYK = /amount|total|debit|credit|balance|rent|actual|budget|variance|paid|due|deposit|net|cost|price|charge/i;
+  function auto(rows) {
+    var keys = [], seen = {};
+    rows.slice(0, 200).forEach(function (r) { Object.keys(r.data || {}).forEach(function (k) { if (!seen[k]) { seen[k] = 1; keys.push(k); } }); });
+    var cols = [];
+    if (rows.some(function (r) { return r.unit_key; })) cols.push(UNIT);
+    keys.forEach(function (k) {
+      if (/^(unit_key|unit_text|bld|unit)$/.test(k) && cols[0] === UNIT) return;
+      var sample = rows.map(function (r) { return r.data && r.data[k]; }).filter(function (v) { return v != null && v !== ""; }).slice(0, 20);
+      var t = "text";
+      if (sample.length && sample.every(function (v) { return typeof v === "number"; })) t = MONEYK.test(k) ? "money" : "num";
+      else if (sample.length && sample.every(function (v) { return /^\d{4}-\d{2}-\d{2}/.test(String(v)); })) t = "date";
+      cols.push(C("data." + k, k.replace(/_/g, " "), t));
+    });
+    return cols;
+  }
+
+  // ---------- render ----------
+  var state = { tab: null, rows: [], cols: [], sort: null, dir: 1, q: "" };
+  function source(res, tab) {
+    var s = $("source"); s.textContent = "";
+    if (res.rep) {
+      var r = res.rep, ck = r.checks || [], bad = ck.filter(function (c) { return !c[1]; }).length;
+      s.appendChild(document.createTextNode("PropertyBoss " + (r.code || "") + " " + (r.title || r.kind) + ", as of " + SC.day(r.as_of) +
+        (r.period_start ? " (period " + SC.day(r.period_start) + " to " + SC.day(r.period_end) + ")" : "") + ". File: " + r.file_name + ". "));
+      if (ck.length) { var b = el("span", "badge " + (bad ? "denied" : "done"), bad ? bad + " total check(s) off" : "Totals match the report (" + ck.length + " checks)"); s.appendChild(b); }
+    } else if (res.many) s.textContent = "All PropertyBoss exports of this kind, newest first; the same line in two exports is kept once.";
+    if (tab.note) { var n = el("p", "hint", tab.note); s.appendChild(n); }
+  }
+  function draw() {
+    var cols = state.cols, th = $("thead"), tb = $("tbody"), tf = $("tfoot");
+    th.textContent = ""; tb.textContent = ""; tf.textContent = "";
+    cols.forEach(function (c, i) {
+      var h = el("th", c.t === "money" || c.t === "num" ? "num" : null, c.l);
+      h.tabIndex = 0;
+      if (state.sort === i) h.appendChild(el("span", "arrow", state.dir > 0 ? "\u25B2" : "\u25BC"));
+      var go = function () { state.dir = state.sort === i ? -state.dir : 1; state.sort = i; draw(); };
+      h.addEventListener("click", go); h.addEventListener("keydown", function (e) { if (e.key === "Enter") go(); });
+      th.appendChild(h);
+    });
+    var q = state.q.toLowerCase();
+    var rows = state.rows.filter(function (r) {
+      if (!q) return true;
+      return cols.some(function (c) { return fmt(val(r, c.k), c.t).toLowerCase().indexOf(q) >= 0; });
+    });
+    if (state.sort != null) {
+      var c = cols[state.sort];
+      rows = rows.slice().sort(function (a, b) {
+        var x = val(a, c.k), y = val(b, c.k);
+        if (c.t === "money" || c.t === "num") { x = Number(x) || 0; y = Number(y) || 0; return (x - y) * state.dir; }
+        return String(x == null ? "" : x).localeCompare(String(y == null ? "" : y), undefined, { numeric: true }) * state.dir;
+      });
+    }
+    var sums = cols.map(function () { return 0; });
+    rows.forEach(function (r) {
+      var tr = el("tr");
+      cols.forEach(function (c, i) {
+        var v = val(r, c.k), td = el("td", c.t === "money" || c.t === "num" ? "num" : (c.t === "unit" ? "unitcol" : (c.t === "wrap" ? "wrapnote" : null)));
+        if (c.t === "unit" && r.unit_id) { var a = el("a", null, String(v)); a.href = "../unit/?u=" + encodeURIComponent(r.unit_id); td.appendChild(a); }
+        else td.textContent = fmt(v, c.t);
+        if (c.t === "money" && v != null && !isNaN(Number(v))) sums[i] += Number(v);
+        tr.appendChild(td);
+      });
+      if (state.tab && state.tab.onRow) { tr.tabIndex = 0; tr.classList.add("clickable"); tr.addEventListener("click", function () { state.tab.onRow(r); }); tr.addEventListener("keydown", function (e) { if (e.key === "Enter") state.tab.onRow(r); }); }
+      tb.appendChild(tr);
+    });
+    if (rows.length && cols.some(function (c) { return c.t === "money"; })) {
+      var fr = el("tr");
+      cols.forEach(function (c, i) { fr.appendChild(el("td", c.t === "money" ? "num" : null, i === 0 ? "Total (" + rows.length + ")" : c.t === "money" ? SC.money(Math.round(sums[i] * 100) / 100) : "")); });
+      tf.appendChild(fr);
+    }
+    $("count").textContent = rows.length + (rows.length === 1 ? " row" : " rows") + (q ? " match" : "");
+  }
+  function empty(tab, err) {
+    var e = $("empty"); e.textContent = ""; e.hidden = false; $("tablebox").hidden = true;
+    var b = el("div", "box " + (err ? "warn" : "info"));
+    if (err) b.textContent = "Could not load: " + (err.message || err);
+    else { b.appendChild(el("strong", null, WAIT + ". ")); b.appendChild(document.createTextNode(tab.empty || "This section fills in when the matching PropertyBoss report is imported.")); }
+    e.appendChild(b);
+  }
+  function openTab(tab) {
+    state.tab = tab; state.sort = null; state.q = ""; $("q").value = "";
+    [].slice.call(document.querySelectorAll("#pbtabs .tab")).forEach(function (t) { t.setAttribute("aria-selected", String(t.getAttribute("data-id") === tab.id)); });
+    $("source").textContent = ""; $("count").textContent = "Loading..."; $("raw").hidden = true;
+    if (history.replaceState) history.replaceState(null, "", "#" + tab.id);
+    tab.load().then(function (res) {
+      if (state.tab !== tab) return;
+      state.rows = res.rows || []; state.cols = res.cols && res.cols.length ? res.cols : auto(state.rows);
+      if (tab.kpis) tab.kpis(res); else $("kpis").textContent = "";
+      source(res, tab);
+      if (!state.rows.length) { $("count").textContent = ""; empty(tab); return; }
+      $("empty").hidden = true; $("tablebox").hidden = false; draw();
+    }).catch(function (e) { $("count").textContent = ""; empty(tab, e); });
+  }
+  function kpis(list) {
+    var k = $("kpis"); k.textContent = "";
+    list.forEach(function (x) { var d = el("div", "kpi"); d.appendChild(el("div", "k", x[0])); d.appendChild(el("div", "v", x[1])); k.appendChild(d); });
+  }
+  function csv() {
+    var cols = state.cols, lines = [cols.map(function (c) { return c.l; })];
+    state.rows.forEach(function (r) { lines.push(cols.map(function (c) { return fmt(val(r, c.k), c.t === "money" ? "num" : c.t); })); });
+    var text = lines.map(function (l) { return l.map(function (x) { x = String(x == null ? "" : x); return /[",\n]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; }).join(","); }).join("\n");
+    var a = el("a"); a.href = URL.createObjectURL(new Blob([text], { type: "text/csv" })); a.download = (PAGE + "-" + (state.tab && state.tab.id) + "-" + SC.todayISO() + ".csv"); document.body.appendChild(a); a.click(); a.remove();
+  }
+  function showRaw(rep) {
+    var box = $("raw"); box.hidden = false; box.textContent = "";
+    box.appendChild(el("h2", null, (rep.code || "") + " " + (rep.title || rep.kind) + " (" + rep.file_name + ")"));
+    var pre = el("pre", "raw", "Loading..."); box.appendChild(pre);
+    fetchAll(function (a, b) { return SC.sb.from("pb_report_lines").select("line_no,text").eq("report_id", rep.id).order("line_no").range(a, b); }).then(function (ls) {
+      pre.textContent = ls.length ? ls.map(function (l) { return l.text; }).join("\n") : "(no text stored)";
+      box.scrollIntoView({ behavior: "smooth" });
+    }).catch(function (e) { pre.textContent = "Could not load: " + e.message; });
+  }
+  function library(audience) {
+    return {
+      id: audience === "owner" ? "owner-library" : "library", label: audience === "owner" ? "Owner report library" : "Report library",
+      note: "Every PropertyBoss export imported so far. Tap a report to read its text (phone numbers, emails and long ID numbers are masked).",
+      empty: "No reports imported yet.",
+      load: function () {
+        return table("pb_reports", "id,code,kind,title,file_name,as_of,period_start,period_end,audience,status,row_count,checks,loaded_at", "as_of").then(function (rs) {
+          rs = rs.filter(function (r) { return r.audience === audience; });
+          var rows = rs.map(function (r) {
+            var ck = r.checks || [], bad = ck.filter(function (c) { return !c[1]; }).length;
+            return { data: { code: r.code, kind: r.kind, title: r.title, file: r.file_name, as_of: r.as_of, rows: r.row_count, status: r.status,
+                             checks: ck.length ? (bad ? bad + " off of " + ck.length : "all " + ck.length + " OK") : "" }, rep: r };
+          });
+          return { rows: rows, cols: [C("data.code", "Code"), C("data.kind", "Kind"), C("data.title", "Title", "wrap"), C("data.as_of", "As of", "date"), C("data.rows", "Rows", "num"),
+                                      C("data.checks", "Totals check"), C("data.status", "Status"), C("data.file", "File", "wrap")], rep: null };
+        });
+      },
+      onRow: function (r) { showRaw(r.rep); }
+    };
+  }
+
+  // ---------- pages ----------
+  var RR = [UNIT, C("data.unit_type", "Type"), C("resident", "Resident"), C("data.lease_start", "Lease start", "date"), C("data.lease_end", "Lease end", "date"),
+            C("data.market_rent", "Market rent", "money"), C("data.lease_rent", "Lease rent", "money"), C("data.deposits_held", "Deposits held", "money"), C("data.balance", "Balance", "money")];
+  var EXP = [C("data.group_month", "Month"), UNIT, C("resident", "Resident"), C("data.lease_start", "Lease start", "date"), C("data.lease_end", "Lease end", "date"),
+             C("data.planned_move_out", "Planned move-out", "date"), C("data.move_out_date", "Move-out", "date"), C("data.renewal_date", "Renewal", "date"),
+             C("data.lease_rent", "Lease rent", "money"), C("data.market_rent", "Market rent", "money"), C("data.loss_to_lease", "Loss to lease", "money"),
+             C("data.prior_change_date", "Last change", "date"), C("data.prior_amount", "Previous rent", "money")];
+  function daysBetween(a, b) { return Math.round((new Date(b) - new Date(a)) / 864e5); }
+  var PAGES = {
+    receipts: { owner: false, tabs: [
+      { id: "receipts", label: "Receipts by unit", empty: "Needs the PropertyBoss receipts / payment register export.",
+        load: function () {
+          return table("pb_receipts", "unit_id,unit_text,received_date,method,charge_applied,deposit_number,amount", "received_date").then(function (rows) {
+            rows = rows.map(function (r) { return { unit_id: r.unit_id, unit_key: r.unit_text, data: r }; });
+            return { rows: rows, many: true, cols: [UNIT, C("data.received_date", "Received", "date"), C("data.method", "Method"), C("data.charge_applied", "Applied to"), C("data.deposit_number", "Deposit #"), C("data.amount", "Amount", "money")] };
+          });
+        } },
+      { id: "batches", label: "Deposit batches", empty: "Needs the PropertyBoss Transactions For Deposit (B525) export.",
+        load: fromKind("deposit_batches", [C("data.section", "Type"), C("data.deposit_number", "Deposit #"), C("data.date_opened", "Opened", "date"), C("data.date_closed", "Closed", "date"), C("data.total", "Total", "money"), C("data.is_cash", "Cash", "bool"), C("data.comment", "Comment", "wrap")]),
+        kpis: function (res) { var t = 0, c = 0; res.rows.forEach(function (r) { t += Number(r.data.total) || 0; if (r.data.is_cash) c += Number(r.data.total) || 0; }); kpis([["Batches", String(res.rows.length)], ["Total", SC.money(t)], ["Cash", SC.money(c)]]); } },
+      { id: "bycharge", label: "Receipts by charge", empty: "Needs the PropertyBoss Deposit Summary (B320) export.",
+        load: fromLatest("receipts_by_charge", [C("data.community", "Community"), C("data.txn_name", "Charge"), C("data.building", "Building"), C("data.applied_at_close", "Applied at close", "money"), C("data.applied_as_of", "Applied as of", "money")]) }
+    ] },
+    moves: { owner: false, tabs: [
+      { id: "moves", label: "Move-ins and move-outs", empty: "Needs the PropertyBoss move-in / move-out report.", load: fromKind("moves") },
+      { id: "planned", label: "Planned move-outs", note: "From the latest lease expiration list (A140): units with a planned or actual move-out date.",
+        empty: "Needs the PropertyBoss lease expiration (A140) export.",
+        load: fromLatest("expirations", EXP, function (r) { return r.data.planned_move_out || r.data.move_out_date; }) },
+      { id: "recent", label: "Recent move-ins", note: "From the latest rent roll: leases that started in the 90 days before the report date.", empty: "Needs the PropertyBoss rent roll (A410) export.",
+        load: function () { return fromLatest("rent_roll", RR)().then(function (res) { if (res.rep) res.rows = res.rows.filter(function (r) { var d = r.data.lease_start; return d && daysBetween(d, res.rep.as_of) >= 0 && daysBetween(d, res.rep.as_of) <= 90; }); return res; }); } }
+    ] },
+    leases: { owner: false, tabs: [
+      { id: "expirations", label: "Lease expirations", empty: "Needs the PropertyBoss lease expiration (A140) export.", load: fromLatest("expirations", EXP),
+        kpis: function (res) { var soon = 0, rep = res.rep; res.rows.forEach(function (r) { if (rep && r.data.lease_end && daysBetween(rep.as_of, r.data.lease_end) <= 60) soon++; }); kpis([["Leases on list", String(res.rows.length)], ["End within 60 days of report", String(soon)], ["With a renewal date", String(res.rows.filter(function (r) { return r.data.renewal_date; }).length)]]); } },
+      { id: "renewals", label: "Renewals", note: "Leases on the expiration list that have a renewal date.", empty: "Needs the PropertyBoss lease expiration (A140) export.",
+        load: fromLatest("expirations", EXP, function (r) { return r.data.renewal_date; }) },
+      { id: "notices", label: "Notices", empty: "Needs the PropertyBoss notices / renewal letters report.", load: fromKind("notices") },
+      { id: "listing", label: "Current lease listing", empty: "Needs the PropertyBoss Current Lease Listing (A158) export.",
+        note: "Names only here; phones and emails are on Tenants and the unit page for the office manager and admins.",
+        load: fromLatest("lease_listing", [UNIT, C("data.status", "Status"), C("data.residents", "Residents", "names"), C("data.lease_start", "Lease start", "date"), C("data.lease_end", "Lease end", "date"), C("data.lease_rent", "Rent", "money"), C("data.days", "Days", "num"), C("data.specs", "Unit specs", "wrap")]) },
+      { id: "history", label: "Lease history", empty: "Needs the PropertyBoss lease history (past leases) export.", load: fromKind("lease_history") }
+    ] },
+    occupancy: { owner: false, tabs: [
+      { id: "occupancy", label: "Occupancy", empty: "Needs the PropertyBoss Suite Occupancy (A310) export.",
+        load: fromLatest("occupancy", [UNIT, C("data.vacant", "Vacant", "bool"), C("resident", "Resident"), C("data.lease_start", "Lease start", "date"), C("data.lease_end", "Lease end", "date"), C("data.held_for", "Held for")]),
+        kpis: function (res) { var v = res.rows.filter(function (r) { return r.data.vacant; }).length, n = res.rows.length; kpis([["Units", String(n)], ["Occupied", String(n - v)], ["Vacant", String(v)], ["Occupancy", n ? Math.round((n - v) * 1000 / n) / 10 + "%" : ""]]); } },
+      { id: "vacant", label: "Vacant units", empty: "Needs the PropertyBoss Community Vacancy (A135) export.",
+        load: fromLatest("vacancy", [UNIT, C("data.ready_status", "Ready?"), C("data.available_date", "Available", "date"), C("data.monthly_rate", "Rent", "money"), C("data.security_deposit", "Security deposit", "money"), C("data.attrs", "Unit", "wrap")]) },
+      { id: "status", label: "Community status", empty: "Needs the PropertyBoss Community Status Summary (A450) export.",
+        load: fromLatest("community_status", [C("data.section", "Section"), C("data.metric", "Measure"), C("data.value", "Value"), C("data.pct", "Percent / note"), C("data.detail", "Detail", "wrap")]) }
+    ] },
+    more: { owner: false, tabs: [
+      { id: "rentroll", label: "Rent roll", empty: "Needs the PropertyBoss rent roll (A410) export.", load: fromLatest("rent_roll", RR) },
+      { id: "rrrec", label: "Rent roll with repeating charges", empty: "Needs the PropertyBoss A411 export.",
+        load: fromLatest("rent_roll_recurring", [UNIT, C("data.unit_type", "Type"), C("resident", "Resident"), C("data.sqft", "Sq ft", "num"), C("data.market_rent", "Market rent", "money"), C("data.lease_rent", "Lease rent", "money"), C("data.other_recurring", "Other repeating", "money"), C("data.total_rent", "Total", "money"), C("data.lease_start", "Lease start", "date"), C("data.lease_end", "Lease end", "date")]) },
+      { id: "recurring", label: "Recurring charges", empty: "Needs the PropertyBoss A411 export or a recurring charges export.",
+        load: function () {
+          return Promise.all([fromLatest("rent_roll_recurring", [UNIT, C("data.charge_name", "Charge"), C("data.amount", "Amount", "money")], null, "recurring")(), table("pb_recurring_charges", "unit_id,unit_text,charge_name,amount,start_date,end_date,as_of", "as_of")]).then(function (x) {
+            var rows = x[0].rows.concat(x[1].map(function (r) { return { unit_id: r.unit_id, unit_key: r.unit_text, data: r }; }));
+            return { rows: rows, rep: x[0].rep, cols: [UNIT, C("data.charge_name", "Charge"), C("data.amount", "Amount", "money"), C("data.start_date", "Start", "date"), C("data.end_date", "End", "date")] };
+          });
+        } },
+      { id: "deposits", label: "Deposits held", empty: "Needs the PropertyBoss rent roll (A410) or a deposits export.",
+        load: function () {
+          return Promise.all([fromLatest("rent_roll", [UNIT, C("resident", "Resident"), C("data.deposits_held", "Deposits held", "money")], function (r) { return Number(r.data.deposits_held) > 0; })(), table("pb_deposit_detail", "unit_id,unit_text,kind,amount,as_of", "as_of")]).then(function (x) {
+            var rows = x[0].rows.concat(x[1].map(function (r) { return { unit_id: r.unit_id, unit_key: r.unit_text, data: { deposits_held: r.amount, kind: r.kind } }; }));
+            return { rows: rows, rep: x[0].rep, cols: [UNIT, C("resident", "Resident"), C("data.kind", "Kind"), C("data.deposits_held", "Deposit held", "money")] };
+          });
+        } },
+      { id: "openitems", label: "Open items (A/R)", empty: "Needs the PropertyBoss Accounts Receivable (A578) export.",
+        load: fromLatest("open_items", [C("data.txn_date", "Date", "date"), UNIT, C("data.account_label", "Account", "wrap"), C("data.account_type", "Type"), C("data.txn_name", "Item"), C("data.lease_start", "Lease start", "date"), C("data.amount_due", "Amount due", "money"), C("data.comments", "Comments", "wrap")]) },
+      { id: "aging", label: "Aged receivables", empty: "Needs the PropertyBoss aged receivables / delinquency export.",
+        load: function () { return table("pb_aging", "unit_id,unit_text,as_of,bucket_current,bucket_30,bucket_60,bucket_90,bucket_90plus,total,former_resident", "as_of").then(function (rows) { return { many: true, rows: rows.map(function (r) { return { unit_id: r.unit_id, unit_key: r.unit_text, data: r }; }), cols: [UNIT, C("data.as_of", "As of", "date"), C("data.bucket_current", "Current", "money"), C("data.bucket_30", "30", "money"), C("data.bucket_60", "60", "money"), C("data.bucket_90", "90", "money"), C("data.bucket_90plus", "90+", "money"), C("data.total", "Total", "money"), C("data.former_resident", "Former", "bool")] }; }); } },
+      { id: "ledgers", label: "Tenant ledgers", empty: "Needs the PropertyBoss tenant ledger export.",
+        load: function () { return table("pb_ledger_items", "unit_id,unit_text,txn_date,txn_type,charge_code,description,amount,balance_after", "txn_date").then(function (rows) { return { many: true, rows: rows.map(function (r) { return { unit_id: r.unit_id, unit_key: r.unit_text, data: r }; }), cols: [UNIT, C("data.txn_date", "Date", "date"), C("data.txn_type", "Type"), C("data.charge_code", "Code"), C("data.description", "Description", "wrap"), C("data.amount", "Amount", "money"), C("data.balance_after", "Balance", "money")] }; }); } },
+      { id: "fees", label: "Late fees and settings", empty: "Needs the PropertyBoss late fee / settings export.",
+        load: function () { return Promise.all([table("late_fee_rules"), table("pb_settings", "key,value,as_of")]).then(function (x) { var rows = x[0].map(function (r) { return { data: { setting: "Late fee rule", value: Object.keys(r).filter(function (k) { return !/^(id|property_id|created_at|updated_at)$/.test(k); }).map(function (k) { return k + ": " + r[k]; }).join("; ") } }; }).concat(x[1].map(function (r) { return { data: { setting: r.key, value: r.value, as_of: r.as_of } }; })); return { rows: rows, cols: [C("data.setting", "Setting"), C("data.value", "Value", "wrap"), C("data.as_of", "As of", "date")] }; }); } },
+      library("staff")
+    ] },
+    books: { owner: true, tabs: [
+      { id: "gl", label: "General ledger", view: "acct_gl", empty: "Needs the PropertyBoss general ledger export." },
+      { id: "tb", label: "Trial balance", view: "acct_trial_balance", empty: "Needs the PropertyBoss trial balance export." },
+      { id: "bills", label: "Bills (A/P)", view: "acct_bills", empty: "Needs the PropertyBoss accounts payable / bills export." },
+      { id: "vendors", label: "Vendors", view: "acct_vendors", empty: "Needs the PropertyBoss vendor list export." },
+      { id: "checks", label: "Check register", view: "acct_checks", empty: "Needs the PropertyBoss check register export." },
+      { id: "bank", label: "Bank deposits", view: "acct_bank_deposits", empty: "Needs the PropertyBoss bank deposit / reconciliation export." },
+      { id: "is", label: "Income statement", view: "acct_income_statement", empty: "Needs the PropertyBoss income statement export." },
+      { id: "budget", label: "Budget vs actual", view: "acct_budget", empty: "Needs the PropertyBoss budget vs actual export." },
+      library("owner")
+    ] }
+  };
+  PAGES.books.tabs.forEach(function (t) {
+    if (!t.view) return;
+    t.load = function () {
+      return fetchAll(function (a, b) { return SC.sb.from(t.view).select("report_id,row_no,txn_date,amount,data,as_of,file_name").order("as_of", { ascending: false }).order("row_no").range(a, b); })
+        .then(function (rows) { return { rows: rows, cols: null, rep: null, many: true }; });
+    };
+  });
+
+  // ---------- start ----------
+  var cfg = PAGES[PAGE];
+  SC.gate(cfg.owner ? ["admin"] : ["admin", "manager", "finance"]).then(function (me) {
+    if (!me) return;
+    var go = cfg.owner ? SC.sb.rpc("is_owner").then(function (r) { return r && r.data === true; }) : Promise.resolve(true);
+    go.then(function (ok) {
+      if (!ok) { SC.$("app").hidden = true; SC.$("nostaff").hidden = false; var w = SC.$("nostaff").querySelector(".box"); if (w) w.textContent = "This page is for the owner only."; return; }
+      var bar = $("pbtabs");
+      cfg.tabs.forEach(function (t) {
+        var b = el("button", "tab", t.label); b.type = "button"; b.setAttribute("data-id", t.id); b.setAttribute("role", "tab");
+        b.addEventListener("click", function () { openTab(t); }); bar.appendChild(b);
+      });
+      $("q").addEventListener("input", function () { state.q = $("q").value; draw(); });
+      $("csv").addEventListener("click", csv);
+      $("refresh").addEventListener("click", function () { latestCache = {}; openTab(state.tab); });
+      var want = location.hash.slice(1), first = cfg.tabs.filter(function (t) { return t.id === want; })[0] || cfg.tabs[0];
+      openTab(first);
+    });
+  });
+})();

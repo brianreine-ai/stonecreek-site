@@ -1,0 +1,99 @@
+// One unit, everything in one page: residents + contacts (office manager/admins), lease history, ledger, receipts,
+// open items, deposits, repeating charges and each PropertyBoss report line for this unit. Data: rpc unit_detail(p_unit).
+(function () {
+  "use strict";
+  var SC = window.SC, $ = SC.$, el = SC.el;
+  var WAIT = "Waiting on PropertyBoss export";
+  function card(title, id) { var c = el("section", "card ud"); if (id) c.id = id; c.appendChild(el("h2", null, title)); $("udbody").appendChild(c); return c; }
+  function waitBox(c, what) { var b = el("div", "box info"); b.appendChild(el("strong", null, WAIT + ". ")); b.appendChild(document.createTextNode(what)); c.appendChild(b); }
+  function tbl(c, cols, rows, sumKey) {
+    var w = el("div", "tablewrap short"), t = el("table", "rr"), th = el("thead"), hr = el("tr"), tb = el("tbody");
+    cols.forEach(function (x) { hr.appendChild(el("th", x[2] === "money" ? "num" : null, x[1])); });
+    th.appendChild(hr); t.appendChild(th);
+    var sum = 0;
+    rows.forEach(function (r) {
+      var tr = el("tr");
+      cols.forEach(function (x) {
+        var v = typeof x[0] === "function" ? x[0](r) : r[x[0]];
+        var td = el("td", x[2] === "money" ? "num" : (x[2] === "wrap" ? "wrapnote" : null));
+        td.textContent = v == null || v === "" ? "" : x[2] === "money" ? SC.money(Number(v)) : x[2] === "date" ? SC.day(v) : String(v);
+        if (x[0] === sumKey && v != null) sum += Number(v) || 0;
+        tr.appendChild(td);
+      });
+      tb.appendChild(tr);
+    });
+    t.appendChild(tb);
+    if (sumKey && rows.length) { var tf = el("tfoot"), fr = el("tr"); cols.forEach(function (x, i) { fr.appendChild(el("td", x[0] === sumKey ? "num" : null, i === 0 ? "Total" : x[0] === sumKey ? SC.money(Math.round(sum * 100) / 100) : "")); }); tf.appendChild(fr); t.appendChild(tf); }
+    w.appendChild(t); c.appendChild(w);
+  }
+  function facts(c, list) { var dl = el("dl", "facts"); list.forEach(function (x) { SC.fact(dl, x[0], x[1]); }); c.appendChild(dl); }
+  var KIND = { rent_roll: "Rent roll (A410)", rent_roll_recurring: "Rent roll with repeating charges (A411)", lease_listing: "Current lease listing (A158)",
+               expirations: "Lease expiration list (A140)", occupancy: "Suite occupancy (A310)", vacancy: "Vacancy (A135)", moves: "Move-in / move-out",
+               notices: "Notices", lease_history: "Lease history", recurring: "Repeating charge (A411)" };
+  function render(d) {
+    var u = d.unit || {};
+    $("title").textContent = "Unit " + (u.label || "") + (u.property && u.property !== "Stone Creek Apartments" ? " (" + u.property + ")" : "");
+    document.title = "Unit " + (u.label || "") + " | Stone Creek Apartments staff";
+    var cur = (d.leases || []).filter(function (l) { return l.is_current; })[0];
+    var top = card("Summary");
+    facts(top, [["Status", u.status], ["Floor plan", u.floor_plan], ["Bedrooms / baths", u.bedrooms != null ? u.bedrooms + " / " + (u.bathrooms || "") : ""], ["Square feet", u.sq_ft],
+                ["Market rent", u.market_rent != null ? SC.money(u.market_rent) : ""], ["Lease", cur ? SC.day(cur.start_date) + " to " + SC.day(cur.end_date) : "No current lease"],
+                ["Lease rent", cur && cur.lease_rent != null ? SC.money(cur.lease_rent) : ""], ["Deposit held", cur && cur.deposit_held != null ? SC.money(cur.deposit_held) : ""],
+                ["Balance", cur && cur.balance != null ? SC.money(cur.balance) + (cur.balance_as_of ? " (as of " + SC.day(cur.balance_as_of) + ")" : "") : ""], ["Notes", u.notes]]);
+    // residents
+    var rc = card("Residents and contacts");
+    if (!d.can_contact) rc.appendChild(el("p", "hint", "Phones and emails are shown to the office manager and admins."));
+    var anyRes = false;
+    (d.leases || []).forEach(function (l) {
+      if (!l.residents || !l.residents.length) return;
+      anyRes = true;
+      rc.appendChild(el("h3", null, (l.is_current ? "Current lease" : "Past lease") + ": " + SC.day(l.start_date) + " to " + SC.day(l.end_date)));
+      tbl(rc, [["name", "Name"], ["role", "Role"], [function (r) { return (r.phones || []).join(", "); }, "Phones"], [function (r) { return (r.emails || []).join(", "); }, "Emails"]], l.residents);
+    });
+    if (!anyRes) waitBox(rc, "No residents on file for this unit yet.");
+    // lease history
+    var lh = card("Lease history");
+    if ((d.leases || []).length) tbl(lh, [["start_date", "Start", "date"], ["end_date", "End", "date"], ["lease_rent", "Rent", "money"], ["deposit_held", "Deposit", "money"], [function (r) { return r.is_current ? "Current" : "Past"; }, "Status"], ["notes", "Notes", "wrap"]], d.leases);
+    var hist = (d.history || []).filter(function (h) { return /rent_roll|lease_listing|expirations|lease_history|occupancy/.test(h.kind); });
+    if (hist.length) {
+      lh.appendChild(el("h3", null, "What each PropertyBoss report said"));
+      tbl(lh, [[function (h) { return KIND[h.kind] || h.kind; }, "Report"], ["as_of", "As of", "date"], ["resident", "Resident"], [function (h) { return h.data.lease_start; }, "Lease start", "date"],
+               [function (h) { return h.data.lease_end; }, "Lease end", "date"], [function (h) { return h.data.lease_rent; }, "Rent", "money"], [function (h) { return h.data.balance; }, "Balance", "money"],
+               [function (h) { return h.data.deposits_held; }, "Deposits", "money"], [function (h) { return h.data.renewal_date ? "renewal " + SC.day(h.data.renewal_date) : h.data.planned_move_out ? "planned move-out " + SC.day(h.data.planned_move_out) : (h.data.vacant ? "vacant" : ""); }, "Note"]], hist);
+    } else if (!(d.leases || []).length) waitBox(lh, "Needs the PropertyBoss lease history export.");
+    // ledger
+    var lg = card("Ledger");
+    if ((d.ledger || []).length) tbl(lg, [["date", "Date", "date"], ["type", "Type"], ["code", "Code"], ["description", "Description", "wrap"], ["amount", "Amount", "money"], ["balance_after", "Balance", "money"]], d.ledger, "amount");
+    else waitBox(lg, "Needs the PropertyBoss tenant ledger export. Until then see Open items and Balance.");
+    // receipts
+    var rp = card("Receipts");
+    if ((d.receipts || []).length) tbl(rp, [["date", "Received", "date"], ["method", "Method"], ["applied_to", "Applied to"], ["deposit_number", "Deposit #"], ["amount", "Amount", "money"]], d.receipts, "amount");
+    else waitBox(rp, "Needs the PropertyBoss receipts export.");
+    // open items
+    var oi = card("Open items (unpaid charges)");
+    if ((d.open_items || []).length) { oi.appendChild(el("p", "hint", "From the PropertyBoss Accounts Receivable report as of " + SC.day(d.open_items[0].as_of) + ".")); tbl(oi, [["date", "Date", "date"], ["item", "Item"], ["type", "Type"], ["lease_start", "Lease start", "date"], ["amount_due", "Amount due", "money"], ["comments", "Comments", "wrap"]], d.open_items, "amount_due"); }
+    else oi.appendChild(el("p", "hint", "None on the latest Accounts Receivable report."));
+    // deposits + recurring
+    var dp = card("Deposits held");
+    var rr = hist.filter(function (h) { return h.kind === "rent_roll"; })[0];
+    if ((d.deposits || []).length) tbl(dp, [["kind", "Kind"], ["amount", "Amount", "money"], ["as_of", "As of", "date"]], d.deposits, "amount");
+    else if (rr && rr.data.deposits_held != null) facts(dp, [["Deposits held (rent roll " + SC.day(rr.as_of) + ")", SC.money(rr.data.deposits_held)]]);
+    else waitBox(dp, "Needs the PropertyBoss deposits held export.");
+    var rcg = card("Repeating charges");
+    var a411 = (d.history || []).filter(function (h) { return h.kind === "recurring"; });
+    if ((d.recurring || []).length) tbl(rcg, [["charge", "Charge"], ["amount", "Amount", "money"], ["start", "Start", "date"], ["end", "End", "date"]], d.recurring, "amount");
+    else if (a411.length) tbl(rcg, [[function (h) { return h.data.charge_name; }, "Charge"], [function (h) { return h.data.amount; }, "Amount", "money"], ["as_of", "Report as of", "date"]], a411);
+    else rcg.appendChild(el("p", "hint", "Rent only (no other repeating charges on the latest report)."));
+    if (d.aging) { var ag = card("Aging"); facts(ag, [["As of", SC.day(d.aging.as_of)], ["Current", SC.money(d.aging.bucket_current)], ["30", SC.money(d.aging.bucket_30)], ["60", SC.money(d.aging.bucket_60)], ["90", SC.money(d.aging.bucket_90)], ["90+", SC.money(d.aging.bucket_90plus)], ["Total", SC.money(d.aging.total)]]); }
+    if (d.documents) { var dc = card("Lease files"); if (d.documents.length) tbl(dc, [["kind", "Kind"], ["file_name", "File", "wrap"], ["uploaded_at", "Added", "date"]], d.documents); else dc.appendChild(el("p", "hint", "No signed lease file on record yet.")); }
+  }
+  SC.gate(["admin", "manager", "finance"]).then(function (me) {
+    if (!me) return;
+    var id = new URLSearchParams(location.search).get("u");
+    if (!id || !/^[0-9a-f-]{36}$/i.test(id)) { $("udbody").appendChild(el("div", "box warn", "Open a unit from Tenants or Rent collection.")); return; }
+    SC.sb.rpc("unit_detail", { p_unit: id }).then(function (r) {
+      if (r.error || !r.data || !r.data.unit) { $("udbody").appendChild(el("div", "box warn", "Could not load this unit.")); return; }
+      render(r.data);
+    });
+  });
+})();
