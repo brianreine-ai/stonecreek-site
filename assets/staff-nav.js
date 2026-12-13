@@ -16,6 +16,8 @@
     { id: "tab-plant", label: "Plant log", href: "plant-log/", roles: ["admin", "manager", "maintenance", "finance"] },
     { id: "tab-plog", label: "Property log", href: "property-log/", roles: ["admin", "manager", "maintenance", "finance"] },
     { id: "tab-mlog", label: "Maintenance log", href: "maintenance-log/", roles: ["admin", "manager", "maintenance", "finance"] },
+    { id: "tab-ten", label: "Tenants", href: "tenants/", roles: ["admin", "manager", "finance"] },
+    { id: "tab-rc", label: "Rent collection", href: "rent-collection/", roles: ["admin", "manager", "finance"] },
     { id: "tab-rr", label: "Rent roll", href: "rent-roll/", roles: ["admin", "manager", "finance"] },
     { id: "tab-acct", label: "Accounting", href: "accounting/", roles: ["admin", "manager", "finance"] },
     // Owner view: shown only when public.is_owner() says this login is the owner (the database enforces it either way).
