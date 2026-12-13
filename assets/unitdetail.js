@@ -239,14 +239,17 @@
   }
   function init(r) {
     role = r;
-    $("up-close").addEventListener("click", close);
-    $("unitpanel").addEventListener("click", function (e) { if (e.target === $("unitpanel")) close(); });
-    document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !$("unitpanel").hidden) close(); });
-    $("view-units").addEventListener("click", function () { setView("units"); });
-    $("view-issues").addEventListener("click", function () { setView("issues"); });
-    $("ikind").addEventListener("change", renderIssues); $("istatus").addEventListener("change", renderIssues);
+    // The unit panel is shared by pages that have no Issues view (Tenants, Rent collection): bind only what exists.
+    function on(id, ev, fn) { var e = $(id); if (e) e.addEventListener(ev, fn); }
+    on("up-close", "click", close);
+    on("unitpanel", "click", function (e) { if (e.target === $("unitpanel")) close(); });
+    document.addEventListener("keydown", function (e) { if ($("unitpanel") && !$("unitpanel").hidden && e.key === "Escape") close(); });
+    if (!$("view-issues")) return;
+    on("view-units", "click", function () { setView("units"); });
+    on("view-issues", "click", function () { setView("issues"); });
+    on("ikind", "change", renderIssues); on("istatus", "change", renderIssues);
     if ($("fprop")) $("fprop").addEventListener("change", function () { if (!$("issuesview").hidden) renderIssues(); });
-    $("irecheck").addEventListener("click", function () {
+    on("irecheck", "click", function () {
       var p = propId(), ids = p ? [p] : Array.prototype.map.call($("fprop").options, function (o) { return o.value; }).filter(Boolean);
       $("imsg").textContent = "Checking...";
       Promise.all(ids.map(function (id) { return sb.rpc("refresh_data_issues", { p_property: id }); })).then(function (xs) {
