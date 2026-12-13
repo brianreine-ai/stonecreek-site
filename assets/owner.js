@@ -54,7 +54,7 @@
   function rent() {
     var r = st.d.rent, s = sc(r), q = st.d.qbo_income;
     var totOwed = 0, totUnits = 0; r.forEach(function (p) { totOwed += Number(p.owed || 0); totUnits += p.owed_units || 0; });
-    var b = card("rent", "Rent and late payers", money(totOwed) + " owed by " + totUnits + " units");
+    var b = card("rent", "Rent and late payers", s ? "Stone Creek: " + money(s.owed) + " owed by " + s.owed_units + " units" : money(totOwed) + " owed by " + totUnits + " units");
     if (s) {
       b.appendChild(el("h3", null, "Stone Creek"));
       var ul = el("ul", "olist");

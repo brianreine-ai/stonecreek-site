@@ -5,11 +5,11 @@
 .okpi .v{font-size:1.35rem;font-weight:800;color:var(--blue-dark);line-height:1.2}
 .okpi .s{font-size:.8rem;color:var(--muted)}
 .ocard{border:1px solid var(--line);border-radius:14px;background:#fff;margin:0 0 12px}
-.ocard>summary{list-style:none;cursor:pointer;padding:16px;display:block;min-height:48px}
+.ocard>summary{list-style:none;cursor:pointer;padding:16px 64px 16px 16px;display:block;min-height:48px;position:relative}
 .ocard>summary::-webkit-details-marker{display:none}
 .ocard>summary .ot{display:block;font-size:1.15rem;font-weight:800;color:var(--blue-dark)}
 .ocard>summary .oh{display:block;font-size:1rem;font-weight:600;color:var(--ink);margin-top:2px}
-.ocard>summary::after{content:"Show";float:right;margin-top:-40px;font-size:.85rem;font-weight:700;color:var(--blue)}
+.ocard>summary::after{content:"Show";position:absolute;right:16px;top:18px;font-size:.85rem;font-weight:700;color:var(--blue)}
 .ocard[open]>summary::after{content:"Hide"}
 .ob{padding:0 16px 16px}
 .ob h3{font-size:1.05rem;margin:18px 0 6px;color:var(--blue-dark)}
