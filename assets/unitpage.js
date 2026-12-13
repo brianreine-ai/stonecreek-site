@@ -30,7 +30,7 @@
   var KIND = { rent_roll: "Rent roll (A410)", rent_roll_recurring: "Rent roll with repeating charges (A411)", lease_listing: "Current lease listing (A158)",
                expirations: "Lease expiration list (A140)", occupancy: "Suite occupancy (A310)", vacancy: "Vacancy (A135)", moves: "Move-in / move-out",
                notices: "Notices", lease_history: "Lease history", recurring: "Repeating charge (A411)",
-               lease_expirations: "Lease expirations (A140)", rent_roll_charges: "Rent roll charges and credits (A412)", rent_roll_future: "Rent roll with future leases (A410)" };
+               lease_expirations: "Lease expirations (A140)", rent_roll_charges: "Rent roll charges and credits (A412)", rent_roll_future: "Rent roll with future leases (A410)", delinquency_by_transaction: "Delinquency by charge (A512)" };
   function newest(hist, kind) { var l = hist.filter(function (h) { return h.kind === kind; }); l.sort(function (a, b) { return String(b.as_of).localeCompare(String(a.as_of)); }); return l[0] || null; }
   function render(d) {
     var u = d.unit || {};
@@ -78,6 +78,14 @@
       dqc.appendChild(el("p", "hint", "From the PropertyBoss Delinquents and Prepaids report (A510) as of " + SC.day(dq.as_of) + "."));
       facts(dqc, [["Status", q2.status], ["0-30 days", SC.money(q2.b30)], ["31-60 days", SC.money(q2.b60)], ["61-90 days", SC.money(q2.b90)], ["Over 90 days", SC.money(q2.b90plus)], ["Prepaid", SC.money(q2.prepaid)], ["Net", SC.money(q2.total)], ["Comment", q2.comment]]);
     } else dqc.appendChild(el("p", "hint", "Nothing owed or prepaid on the latest report."));
+    var a512 = (d.history || []).filter(function (h) { return h.kind === "delinquency_by_transaction"; });
+    if (a512.length) {
+      var mx = a512.map(function (h) { return String(h.as_of); }).sort().pop();
+      var cur512 = a512.filter(function (h) { return String(h.as_of) === mx; });
+      var bc = card("Owed, charge by charge");
+      bc.appendChild(el("p", "hint", "From the PropertyBoss Delinquency by Transaction report (A512) as of " + SC.day(mx) + "."));
+      tbl(bc, [[function (h) { return h.data.transaction; }, "Charge"], [function (h) { return h.data.b30; }, "0-30", "money"], [function (h) { return h.data.b60; }, "31-60", "money"], [function (h) { return h.data.b90; }, "61-90", "money"], [function (h) { return h.data.b90plus; }, "Over 90", "money"], [function (h) { return h.data.total; }, "Total", "money"]], cur512, null);
+    }
     // ledger
     var lg = card("Ledger");
     if ((d.ledger || []).length) tbl(lg, [["date", "Date", "date"], ["type", "Type"], ["code", "Code"], ["description", "Description", "wrap"], ["amount", "Amount", "money"], ["balance_after", "Balance", "money"]], d.ledger, "amount");

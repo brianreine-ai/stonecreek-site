@@ -60,6 +60,19 @@
       });
     };
   }
+  // every saved report of a kind (e.g. the one-day and the since-2025 Activity Consolidation), newest period first
+  function fromAllReports(kind, cols, xform) {
+    return function () {
+      return SC.sb.from("pb_reports").select("*").eq("kind", kind).order("period_start", { ascending: false }).then(function (r) {
+        if (r.error) throw r.error;
+        var reps = r.data || [];
+        if (!reps.length) return { rows: [], cols: cols, rep: null };
+        return Promise.all(reps.map(function (rep) { return rowsOf(rep, kind).then(function (rows) { return rows.map(function (x) { return xform(x, rep); }); }); })).then(function (all) {
+          return { rows: [].concat.apply([], all), cols: cols, rep: reps[0] };
+        });
+      });
+    };
+  }
   // a tab that shows the latest report of a kind
   function fromLatest(kind, cols, filter, rowKind) {
     return function () {
@@ -308,13 +321,19 @@
       { id: "status", label: "Community status", empty: "Needs the PropertyBoss Community Status Summary (A450) export.",
         load: fromLatest("community_status", [C("data.section", "Section"), C("data.metric", "Measure"), C("data.value", "Value"), C("data.pct", "Percent / note"), C("data.detail", "Detail", "wrap")]) }
     ] },
-    more: { owner: false, tabs: [
+    delinquency: { owner: false, tabs: [
       { id: "delinq", label: "Delinquent rent (A511)", note: "Rent owed past due, by tenant, with the age of the debt.", empty: "Needs the PropertyBoss Delinquent Rent (A511) export.",
         load: fromAny(["delinquents"], DELQ), kpis: function (res) { kpis([["Accounts", String(res.rows.length)], ["Rent owed", SC.money(sum(res.rows, "data.total"))], ["0-30", SC.money(sum(res.rows, "data.b30"))], ["31-60", SC.money(sum(res.rows, "data.b60"))], ["61-90", SC.money(sum(res.rows, "data.b90"))], ["Over 90", SC.money(sum(res.rows, "data.b90plus"))]]); } },
       { id: "delinqpre", label: "Delinquents and prepaids (A510)", note: "Everyone who owes money (current, past, collections) and everyone who has paid ahead.", empty: "Needs the PropertyBoss Delinquents and Prepaids (A510) export.",
         load: fromAny(["delinquents_prepaids"], DELQP), kpis: function (res) { var owed = 0, pre = 0; res.rows.forEach(function (r) { var t = Number(r.data.b30 || 0) + Number(r.data.b60 || 0) + Number(r.data.b90 || 0) + Number(r.data.b90plus || 0); owed += t; pre += Number(r.data.prepaid) || 0; }); kpis([["Accounts", String(res.rows.length)], ["Owed", SC.money(owed)], ["Prepaid", SC.money(pre)], ["Net", SC.money(owed + pre)]]); } },
       { id: "lateaging", label: "Late payment aging (A180)", note: "Every unpaid charge, with its age. Totals tie to the delinquents report.", empty: "Needs the PropertyBoss Late Payment Aging (A180) export.",
         load: fromAny(["aging_items"], AGE, null, ageX), kpis: function (res) { var b = {}; res.rows.forEach(function (r) { b[r.data.bucket] = (b[r.data.bucket] || 0) + (Number(r.data.unpaid) || 0); }); kpis([["0-30 days", SC.money(b.b0_30 || 0)], ["31-60", SC.money(b.b31_60 || 0)], ["61-90", SC.money(b.b61_90 || 0)], ["Over 90", SC.money(b.b90plus || 0)], ["Total owed", SC.money(sum(res.rows, "data.unpaid"))]]); } },
+      { id: "bytrans", label: "By charge (A512)", note: "Each tenant's unpaid charges, one line per charge, with the age of each. Totals tie to A510, A511 and A180.", empty: "Needs the PropertyBoss Delinquency by Transaction (A512) export.",
+        load: fromAny(["delinquency_by_transaction"], [UNIT, C("resident", "Account"), C("data.status", "Status"), C("data.transaction", "Charge"), C("data.b30", "0-30", "money"), C("data.b60", "31-60", "money"), C("data.b90", "61-90", "money"), C("data.b90plus", "Over 90", "money"), C("data.total", "Total", "money")]),
+        kpis: function (res) { var by = {}; res.rows.forEach(function (r) { by[r.data.transaction] = (by[r.data.transaction] || 0) + (Number(r.data.total) || 0); }); var rent = by["Rent Due"] || 0, lf = by["Late Fee"] || 0, dep = 0; res.rows.forEach(function (r) { if (r.data.account_type === "prospect") dep += Number(r.data.total) || 0; });
+          kpis([["Charges", String(res.rows.length)], ["Total owed", SC.money(sum(res.rows, "data.total"))], ["Rent", SC.money(rent)], ["Late fees", SC.money(lf)], ["Prospects", SC.money(dep)], ["Over 90", SC.money(sum(res.rows, "data.b90plus"))]]); } },
+    ] },
+    more: { owner: false, tabs: [
       { id: "opentx", label: "Open transactions (A574)", empty: "Needs the PropertyBoss Open Transactions (A574) export.",
         load: fromAny(["open_transactions"], [C("data.date", "Date", "date"), UNIT, C("data.primary", "Account", "wrap"), C("data.account_type", "Type"), C("data.transaction", "Item"), C("data.open_charge", "Open charge", "money"), C("data.open_payment", "Open payment", "money")]),
         kpis: function (res) { kpis([["Open charges", SC.money(sum(res.rows, "data.open_charge"))], ["Open payments", SC.money(sum(res.rows, "data.open_payment"))], ["Net", SC.money(sum(res.rows, "data.open_charge") + sum(res.rows, "data.open_payment"))]]); } },
@@ -366,13 +385,35 @@
         load: fromAny(["collections_activity"], [UNIT, C("resident", "Tenant"), C("data.account_type", "Type"), C("data.prior_due", "Owed at start", "money"), C("data.rent_charges", "Rent charged", "money"), C("data.other_charges", "Other charges", "money"),
           C("data.payments", "Payments", "money"), C("data.other_credits", "Other credits", "money"), C("data.balance_due", "Owed now", "money"), C("data.prepaid", "Prepaid", "money"), C("data.sd_ending", "Deposits held", "money")]),
         kpis: function (res) { kpis([["Rent charged", SC.money(sum(res.rows, "data.rent_charges"))], ["Payments", SC.money(sum(res.rows, "data.payments"))], ["Owed now", SC.money(sum(res.rows, "data.balance_due"))], ["Prepaid", SC.money(sum(res.rows, "data.prepaid"))], ["Deposits held", SC.money(sum(res.rows, "data.sd_ending"))]]); } },
-      { id: "consol", label: "Activity check (A590)", note: "Owner only. PropertyBoss compares its own reports against each other; every difference should be $0.00.", empty: "Needs the PropertyBoss Activity Consolidation (A590) export.",
-        load: fromAny(["activity_consolidation"], [C("data.name", "Measure", "wrap"), C("data.a530_value", "Collections report", "money"), C("data.comparative_name", "Compared with", "wrap"), C("data.comparative_value", "Value", "money"), C("data.difference", "Difference", "money")]) },
+      { id: "consol", label: "Activity check (A590)", note: "Owner only. PropertyBoss compares its own reports against each other. A difference other than $0.00 means two of its reports disagree.", empty: "Needs the PropertyBoss Activity Consolidation (A590) export.",
+        load: fromAllReports("activity_consolidation", [C("data.period", "Period"), C("data.name", "Measure", "wrap"), C("data.a530_value", "Collections report", "money"), C("data.comparative_name", "Compared with", "wrap"), C("data.comparative_value", "Value", "money"), C("data.difference", "Difference", "money")],
+          function (x, rep) { var d = Object.assign({}, x.data); d.period = rep.period_start === rep.period_end ? SC.day(rep.period_start) : SC.day(rep.period_start) + " to " + SC.day(rep.period_end); return Object.assign({}, x, { data: d }); }),
+        kpis: function (res) { var nz = res.rows.filter(function (r) { return Math.abs(Number(r.data.difference) || 0) > 0.005; }); kpis([["Lines", String(res.rows.length)], ["Not matching", String(nz.length)], ["Largest difference", SC.money(nz.reduce(function (m, r) { return Math.max(m, Math.abs(Number(r.data.difference) || 0)); }, 0))]]); } },
       { id: "depact", label: "Deposit activity (A170)", note: "Owner only. Security deposits paid in and returned.", empty: "Needs the PropertyBoss Monthly Security Deposit Activity (A170) export.",
         load: fromAny(["deposit_activity"], [C("data.section", "Type"), C("data.paid_date", "Date", "date"), UNIT, C("data.tenant", "Tenant"), C("data.deposit_type", "Deposit"), C("data.amount", "Amount", "money"), C("data.txn_name", "How"), C("data.batch", "Batch")]),
         kpis: function (res) { var p = 0, r = 0; res.rows.forEach(function (x) { var a = Number(x.data.amount) || 0; if (x.data.section === "return") r += a; else p += a; }); kpis([["Paid in", SC.money(p)], ["Returned", SC.money(r)], ["Net held change", SC.money(p + r)]]); } },
       { id: "autopost", label: "Autopost log (A111)", note: "Owner only. What PropertyBoss posted automatically in the last 60 days (rent charges, payments, discounts, fees).", empty: "Needs the PropertyBoss Autopost Transaction Log (A111) export.",
         load: fromAny(["autopost_log"], [C("data.changed", "Posted", "date"), C("data.transaction", "Transaction"), C("data.level", "Level"), UNIT, C("data.txn_date", "Transaction date", "date"), C("data.amount", "Amount", "money")]) },
+      { id: "eft", label: "EFT drafts (E102)", note: "Owner only. Scheduled bank drafts and expiring cards on file (names only; no card numbers are kept).", empty: "Needs the PropertyBoss EFT Report (E102) export.",
+        load: fromAny(["eft_drafts"], [C("unit", "Unit", "unit"), C("data.tenant", "Tenant"), C("data.lease_end", "Lease ended", "date"), C("data.draft_amount", "Draft", "money"), C("data.next_draft", "Next draft", "date"), C("data.draft_ends", "Draft ends", "date"), C("data.card_type", "Card"), C("data.card_expiration", "Card expires")]),
+        kpis: function (res) { kpis([["Drafts listed", String(res.rows.length)], ["Draft total", SC.money(sum(res.rows, "data.draft_amount"))]]); } },
+      { id: "b310", label: "Deposit batches (B310)", note: "Owner only. Every deposit closed in the period, by property.", empty: "Needs the PropertyBoss Deposit Summary (B310) export.",
+        load: fromAny(["deposit_summary"], [C("data.property", "Property"), C("data.date_closed", "Closed", "date"), C("data.deposit_number", "Deposit"), C("data.deposit_type", "Type"), C("data.description", "Description", "wrap"), C("data.security", "Security deposits", "money"), C("data.other", "Other", "money"), C("data.total", "Total", "money")],
+          function (r) { return !!r.data.deposit_number; }),
+        kpis: function (res) { kpis([["Deposits", String(res.rows.length)], ["Security deposits", SC.money(sum(res.rows, "data.security"))], ["Other", SC.money(sum(res.rows, "data.other"))], ["Total (incl. corrections and NSF)", SC.money(sum(res.rows, "data.total"))]]); } },
+      { id: "b310unb", label: "Payments not in a batch (B310)", note: "Owner only. Payments posted but not put in a deposit batch.", empty: "Needs the PropertyBoss Deposit Summary (B310) export.",
+        load: fromAny(["deposit_summary"], [C("data.date", "Date", "date"), UNIT, C("data.lease", "Account", "wrap"), C("data.transaction", "Payment"), C("data.amount", "Amount", "money"), C("data.open_amount", "Still open", "money"), C("data.section", "Kind")],
+          function (r) { return r.data.section === "unbatched" || r.data.section === "reversed"; }),
+        kpis: function (res) { kpis([["Payments", String(res.rows.length)], ["Amount", SC.money(sum(res.rows, "data.amount"))]]); } },
+      { id: "b310nsf", label: "Bounced payments (B310)", note: "Owner only. NSF returns, repayments, and returns still unpaid.", empty: "Needs the PropertyBoss Deposit Summary (B310) export.",
+        load: fromAny(["deposit_summary"], [C("data.section", "Kind"), C("data.date", "Date", "date"), UNIT, C("data.payee", "Payee"), C("data.deposit", "Deposit"), C("data.transaction", "Transaction", "wrap"), C("data.amount", "Amount", "money"), C("data.other_date", "Other date", "date")],
+          function (r) { return String(r.data.section || "").indexOf("nsf_") === 0; }),
+        kpis: function (res) { var by = {}; res.rows.forEach(function (r) { by[r.data.section] = (by[r.data.section] || 0) + (Number(r.data.amount) || 0); }); kpis([["Returned", SC.money(by.nsf_reversal || 0)], ["Repaid", SC.money(by.nsf_repayment || 0)], ["Still unpaid", SC.money(by.nsf_unpaid || 0)]]); } },
+      { id: "b311", label: "PayLease deposits (B311)", note: "Owner only. Deposits through PayLease for the report month.", empty: "Needs the PropertyBoss PayLease Deposit Summary (B311) export.",
+        load: fromAny(["deposit_summary_paylease"], [C("data.date_closed", "Closed", "date"), C("data.deposit_number", "Deposit"), C("data.deposit_type", "Type"), C("data.description", "Description", "wrap"), C("data.total", "Total", "money")]),
+        kpis: function (res) { kpis([["Deposits", String(res.rows.length)], ["Total", SC.money(sum(res.rows, "data.total"))]]); } },
+      { id: "b312", label: "ProPay deposits (B312)", note: "Owner only.", empty: "No ProPay deposits were closed from 1/1/2025 to 12/13/2026 (the PropertyBoss B312 report is empty).",
+        load: fromAny(["deposit_summary_propay"], [C("data.date_closed", "Closed", "date"), C("data.deposit_number", "Deposit"), C("data.total", "Total", "money")]) },
       library("owner")
     ] }
   };

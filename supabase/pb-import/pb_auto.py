@@ -16,7 +16,9 @@ OTHER_CODES = {"Sugarmill": "sugarmill", "606 Cold Water Creek": "606-cold-water
 KIND_BY_CODE = {"A410": "rent_roll", "A411": "rent_roll_recurring", "A158": "lease_listing", "A140": "expirations", "A310": "occupancy",
                 "A135": "vacancy", "A450": "community_status", "A578": "open_items", "B320": "receipts_by_charge", "B525": "deposit_batches"}
 # Dec 13 batch: owner-only because they are accounting / money-movement history (staff see balances through the aging and rent-roll reports)
-OWNER_KINDS_NEW = {"collections_activity", "activity_consolidation", "autopost_log", "deposit_activity"}
+OWNER_KINDS_NEW = {"collections_activity", "activity_consolidation", "autopost_log", "deposit_activity",
+                   # batches 2-6: bank-side money movement (EFT drafts, deposit batches and processor deposit summaries) stays owner-only until Brian decides
+                   "eft_drafts", "deposit_summary", "deposit_summary_paylease", "deposit_summary_propay"}
 OWNER_KINDS = OWNER_KINDS_NEW | {"gl", "trial_balance", "bills", "vendors", "checks", "bank_deposits", "income_statement", "budget", "balance_sheet",
                "cash_flow", "owner_statement", "journal", "unknown"}
 TRANSACTIONAL = {"ledger", "receipts", "gl", "journal", "checks", "bank_deposits", "bills", "deposit_batches", "moves", "notices"}
@@ -343,6 +345,10 @@ def cross_checks(reps):
             if X: tie(X, "open charges = %s gross due", a510, X.parsed.get("open_charge"), g); tie(X, "open payments = %s prepaid", a510, X.parsed.get("open_payment"), pp); tie(X, "net open = %s net balance", a510, X.parsed.get("net_open"), net)
         if a530: tie(a530, "balance due total = %s gross due", a510, a530.parsed.get("balance_due"), g); tie(a530, "prepaid total = %s prepaid", a510, a530.parsed.get("prepaid"), pp)
         if a180: tie(a180, "unpaid total = %s gross due", a510, a180.parsed.get("unpaid"), g)
+    a512 = one("delinquency_by_transaction")
+    if a512 and a510:
+        tie(a512, "total = %s gross due", a510, a512.parsed.get("total"), a510.parsed.get("gross_due"))
+    if a512 and a180: tie(a512, "total = %s unpaid", a180, a512.parsed.get("total"), a180.parsed.get("unpaid"))
     if a410:
         if a152: tie(a152, "ending balances = %s balance", a410, a152.parsed.get("ending_balance"), a410.parsed.get("balance"))
         if a412: tie(a412, "balance = %s balance", a410, a412.parsed.get("balance"), a410.parsed.get("balance")); tie(a412, "market rent = %s market rent", a410, a412.parsed.get("market_rent"), a410.parsed.get("market_rent"))
