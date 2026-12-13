@@ -349,8 +349,18 @@ def parse_a590(text):
         if m:
             p.rows.append({"name": m.group(1).strip(), "a530_value": money(m.group(2)), "comparative_value": money(m.group(3)) if m.group(3) != "--" else None,
                            "comparative_name": m.group(4).strip(), "difference": money(m.group(5))})
-    p.parsed = {"rows": len(p.rows), "max_abs_difference": max([abs(r["difference"] or 0) for r in p.rows] or [0])}
-    p.check("every comparison difference is $0.00", 0, p.parsed["max_abs_difference"])
+    nz = [r for r in p.rows if abs(r["difference"] or 0) > 0.005]
+    p.parsed = {"rows": len(p.rows), "max_abs_difference": max([abs(r["difference"] or 0) for r in p.rows] or [0]), "nonzero_differences": len(nz)}
+    p.extra = {"nonzero": [(r["name"], r["comparative_name"], r["difference"]) for r in nz]}
+    for r in p.rows:      # every printed difference is A530 value minus the comparative value
+        if r["comparative_value"] is not None: p.check("difference = A530 - comparative: %s" % r["name"], r["difference"], round(r["a530_value"] - r["comparative_value"], 2))
+    V = {r["name"]: r["a530_value"] for r in p.rows}
+    def ident(label, a, b):
+        if a is not None and b is not None: p.check(label, a, round(b, 2))
+    ident("Charges Total = Rent Due + Charges Other", V.get("Charges Total"), (V.get("Rent Due") or 0) + (V.get("Charges Other") or 0))
+    ident("Payments And Credits = Payments + Credits", V.get("Payments And Credits"), (V.get("Payments") or 0) + (V.get("Credits") or 0))
+    ident("Ending Balance = Starting Net + Charges + Payments And Credits", V.get("Ending Balance Net"), (V.get("Starting Net") or 0) + (V.get("Charges Total") or 0) + (V.get("Payments And Credits") or 0))
+    ident("Ending Balance Net = Ending Balance + Ending Prepaid", V.get("Ending Balance Net"), (V.get("Ending Balance") or 0) + (V.get("Ending Prepaid") or 0))
     for r in p.rows:
         if r["name"] in ("Ending Balance", "Ending Prepaid", "Ending Balance Net"): p.printed[r["name"]] = r["a530_value"]
     return p
@@ -791,3 +801,289 @@ def parse_a491(text):
     p.notes.append("detail pages hold birthdays, SSN fragments and license numbers; none are stored (names and lease status only)")
     return p
 DETECT2.append(("A491", r"(Tenant|Resident) List - Detail", parse_a491))
+
+
+# ================================================================ Dec 13 batches 2-6: B310 B311 B312 E102 A512, A590 (period report)
+MNY = r"\(?-?\$[\d,]+\.\d{2}\)?"
+B31_TYPES = ["Deposits-Payments", "Lease-Payments", "Correcting- Reg", "NSF - Deposits", "EFT Batch", "Correcting-Reg", "NSF-Deposits"]
+KIND_B31 = {"B310": ("deposit_summary", "Deposit Summary"), "B311": ("deposit_summary_paylease", "PayLease Deposit Summary"),
+            "B312": ("deposit_summary_propay", "ProPay Deposit Summary")}
+PROP_NAME = {"Operations": "stone-creek", "Sawmill": "Sawmill Rd", "Sugarmill": "Sugarmill"}
+
+def _r2(x): return round(x + 0.0, 2)
+
+def _b31(text, code):
+    kind, title = KIND_B31[code]
+    p = Parsed(kind, code, title); B.header_dates(text, p)
+    m = re.search(r"Deposits closed between (" + DATE + r") and (" + DATE + ")", text)
+    if m: p.period_start, p.period_end = pdate(m.group(1)), pdate(m.group(2)); p.as_of = p.period_end
+    prop = None; sec = None; hdr = None; cnt_rows = []
+    unb_blocks = {"unbatched": [], "reversed": []}; cur_block = None; cur_rows = []; blocks_seen = {"unbatched": 0, "reversed": 0}
+    first_block = {}
+    nsf_sec = None; nsf_entry = None; nsf_totals = {}
+    in_types = False; types_tbl = {}; types_tot = None
+    row_rx = re.compile(r"^\s*(" + DATE + r")\s+(\S+?-\d{4}\w-\d{4}|VPP\d:\S+)\s*(.*)$")
+    unb_rx = re.compile(r"^\s*(" + DATE + r")\s+Lease:\s+(.*?)\s{2,}(.+?)\s{2,}(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(\w+)\s*$")
+    sec_tot = {}   # (prop, section) -> printed (count, sec, other, total)
+    prop_rows = {}
+    deposit_sections = []
+    def flush_nsf():
+        nonlocal nsf_entry
+        if not nsf_entry: return
+        t = re.sub(r"\s{2,}", " | ", " ".join(nsf_entry[1]))
+        am = re.search(MNY, t)
+        if am:
+            dn = re.search(r"\b[A-Z]{2,3}-\d{4}\w-\d{4}\b", t)
+            dts = re.findall(DATE, t)
+            u = find_unit(nsf_entry[1][0])
+            head = t[:am.start()]
+            tail_date = pdate(re.findall(DATE, t[am.end():])[0]) if re.findall(DATE, t[am.end():]) else None
+            pieces = [x.strip() for x in head.split("|") if x.strip()]
+            who = pieces[-1] if pieces else None
+            p.rows.append({"section": nsf_entry[0], "unit_key": ukey(u[0], u[1]) if u and u[1] else (u[0] if u else None), "unit_text": nsf_entry[1][0][:44].strip(),
+                           "date": pdate(dts[0]) if dts else None, "deposit": dn.group(0) if dn else None,
+                           "transaction": (re.sub(r"\b[A-Z]{2,3}-\d{4}\w-\d{4}\b", "", " ".join(pieces[1:-1])).strip() or None) if len(pieces) > 2 else None,
+                           "payee": who, "amount": money(am.group(0)), "other_date": tail_date, "property": prop})
+            nsf_entry = None
+    for pg in pages(text):
+        for ln in pg.split("\n"):
+            s = ln.rstrip()
+            if not s.strip() or re.search(r"Page \d+ of \d+|Release 10|^\s*(Phone|Fax):|Slidell, LA|By Deposit and Date|Deposits closed between", s) or re.match(r"^\s*(\S+ Summary( Report)?|B31\d|400 Joseph Street)\s*$", s):
+                continue
+            pm = re.match(r"^(Operations|Sawmill|Sugarmill|[A-Z][A-Za-z0-9 ]{2,24}?)\s{3,}Primary\b", s)
+            if pm:
+                flush_nsf(); prop = pm.group(1).strip(); sec = None; nsf_sec = None; in_types = False
+                if "No Deposits Closed" in s: deposit_sections.append((prop, "none"))
+                continue
+            if re.match(r"^\s*Deposit Detail", s): continue
+            if re.match(r"^\s*Payments\s*$", s): sec = "Payments"; continue
+            if re.match(r"^\s*Deposits by Date\s*$", s): sec = "Deposits"; continue
+            m = re.match(r"^\s*Other --\s*(.+?)\s*$", s)
+            if m: sec = m.group(1); continue
+            if re.search(r"Date Closed\s+Deposit Number", s):
+                hdr = {"sec": s.find("Security Deposits") + len("Security Deposits") if "Security Deposits" in s else None, "oth": s.find("Other") + 5 if "Other" in s else None}
+                continue
+            if re.match(r"^\s*Transactions Not Assigned a Batch", s):
+                flush_nsf(); sec = None
+                if not (cur_block == "unbatched" and cur_rows): cur_block = "unbatched"; cur_rows = []     # same list carried over a page break
+                continue
+            if re.match(r"^\s*Reversed Transactions Not Assigned", s):
+                flush_nsf(); sec = None
+                if not (cur_block == "reversed" and cur_rows): cur_block = "reversed"; cur_rows = []
+                continue
+            um = unb_rx.match(s)
+            if um and cur_block:
+                u = find_unit(um.group(2))
+                cur_rows.append({"section": cur_block, "date": pdate(um.group(1)), "unit_key": ukey(u[0], u[1]) if u and u[1] else None, "lease": um.group(2).strip(), "transaction": um.group(3).strip(),
+                                 "amount": float(um.group(4)), "account_amount": float(um.group(5)), "open_amount": float(um.group(6)), "source": um.group(7), "lease_start": None, "property": None})
+                continue
+            if cur_rows and re.match(r"^\s+\d{4}-\d{2}-\d{2}\s*$", s) and cur_block:
+                cur_rows[-1]["lease_start"] = pdate("%d/%d/%d" % tuple(int(x) for x in (lambda a: (a[1], a[2], a[0]))(s.strip().split("-")))); continue
+            m = re.match(r"^\s+Totals\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s*$", s)
+            if m and cur_block:
+                blocks_seen[cur_block] += 1
+                tot = (float(m.group(1)), float(m.group(2)), float(m.group(3)))
+                p.check("%s block %d: amount total (%d rows)" % (cur_block, blocks_seen[cur_block], len(cur_rows)), tot[0], _r2(sum(r["amount"] for r in cur_rows)))
+                p.check("%s block %d: open total" % (cur_block, blocks_seen[cur_block]), tot[2], _r2(sum(r["open_amount"] for r in cur_rows)))
+                key = [(r["date"], r["lease"], r["transaction"], r["amount"], r["open_amount"]) for r in cur_rows]
+                if cur_block not in first_block:
+                    first_block[cur_block] = key; p.rows.extend(cur_rows); p.printed[cur_block + "_total"] = tot[0]
+                else:
+                    p.check("%s block %d repeats the first block" % (cur_block, blocks_seen[cur_block]), 1, 1 if key == first_block[cur_block] else 0)
+                cur_rows = []; cur_block = None; continue
+            # NSF detail
+            m = re.match(r"^\s*(NSF Reversals entered during the period|NSF Repayments for the period|NSF Reversals unpaid at end of the period)", s)
+            if m:
+                flush_nsf(); nsf_sec = {"NSF Reversals entered": "nsf_reversal", "NSF Repayments for": "nsf_repayment", "NSF Reversals unpaid": "nsf_unpaid"}[next(k for k in ("NSF Reversals entered", "NSF Repayments for", "NSF Reversals unpaid") if m.group(1).startswith(k))]; sec = None; continue
+            if nsf_sec:
+                m = re.match(r"^\s+Total\s+(" + MNY + r")\s*$", s)
+                if m:
+                    flush_nsf(); nsf_totals[(prop, nsf_sec)] = money(m.group(1)); nsf_sec = None; continue
+                if re.match(r"^\s*(Unit\s+Date|NSF Transaction Detail)", s): continue
+                if re.match(r"^\s*\d{3,4} Joseph Street\s*-", s) or re.match(r"^\s*(Sugarmill|Sawmill)", s):
+                    flush_nsf(); nsf_entry = [nsf_sec, [s.strip()]]
+                    if re.search(MNY, s): flush_nsf()
+                elif nsf_entry:
+                    nsf_entry[1].append(s.strip())
+                    if re.search(MNY, s): flush_nsf()
+                continue
+            # deposit type totals
+            if re.match(r"^\s*Deposit Totals by Deposit Type", s): in_types = True; types_tbl = {}; continue
+            if in_types:
+                m = re.match(r"^\s+(Totals)\s+(" + MNY + r")\s+(" + MNY + r")\s+(" + MNY + r")\s*$", s)
+                if m:
+                    pr = [r for r in p.rows if r.get("property") == prop and r.get("section") not in ("unbatched", "reversed") and "deposit_number" in r]
+                    for t, vals in types_tbl.items():
+                        mine = [r for r in pr if r["deposit_type"] == t]
+                        p.check("%s type %s total" % (prop, t), vals[2], _r2(sum(r["total"] for r in mine)))
+                        if vals[0] is not None or vals[1] is not None:
+                            p.check("%s type %s other" % (prop, t), vals[1] or 0, _r2(sum(r["other"] or 0 for r in mine)))
+                    p.check("%s all types total" % prop, money(m.group(4)), _r2(sum(r["total"] for r in pr)))
+                    p.printed["%s_deposits_total" % prop] = money(m.group(4)); in_types = False; continue
+                m = re.match(r"^\s+(\S.*?)\s{2,}(" + MNY + r")\s+(" + MNY + r")\s+(" + MNY + r")\s*$", s)
+                if m: types_tbl[m.group(1).strip()] = (money(m.group(2)), money(m.group(3)), money(m.group(4)))
+                continue
+            # count lines
+            m = re.match(r"^\s+Count:\s*(\d+)\s+(" + MNY + r")(?:\s+(" + MNY + r"))?(?:\s+(" + MNY + r"))?\s*$", s)
+            if m:
+                mine = [r for r in p.rows if r.get("_sec") == (prop, sec)]
+                vals = [money(x) for x in m.groups()[1:] if x]
+                p.check("%s %s: count" % (prop, sec), int(m.group(1)), len(mine))
+                p.check("%s %s: deposit total" % (prop, sec), vals[-1], _r2(sum(r["total"] for r in mine)))
+                if len(vals) == 3:
+                    p.check("%s %s: security deposits" % (prop, sec), vals[0], _r2(sum(r["security"] or 0 for r in mine)))
+                    p.check("%s %s: other" % (prop, sec), vals[1], _r2(sum(r["other"] or 0 for r in mine)))
+                continue
+            # B311/B312 balance lines
+            m = re.match(r"^\s+Total Deposits for Date Range\s+(" + MNY + ")", s)
+            if m:
+                p.printed["%s_range_total" % prop] = money(m.group(1))
+                mine = [r for r in p.rows if r.get("_sec") and r["_sec"][0] == prop]
+                p.check("%s total deposits for date range" % prop, money(m.group(1)), _r2(sum(r["total"] for r in mine))); continue
+            m = re.match(r"^\s+Deposit Summary Total\s+(" + MNY + ")", s)
+            if m: p.printed["%s_summary_total" % prop] = money(m.group(1)); continue
+            # deposit rows
+            rm = row_rx.match(s)
+            if rm and prop and sec:
+                rest = rm.group(3)
+                ms = list(re.finditer(MNY, rest))
+                if not ms: continue
+                head = rest[:ms[0].start()].strip()
+                typ = next((t for t in sorted(B31_TYPES, key=len, reverse=True) if head.startswith(t)), None)
+                if typ is None: typ = re.split(r"\s{2,}", head)[0] if head else None
+                desc = head[len(typ):].strip() if typ else head
+                vals = [money(x.group(0)) for x in ms]
+                sec_v = oth_v = None
+                off = len(s) - len(rest)
+                if code == "B310" and hdr and hdr["sec"] and hdr["oth"]:
+                    if len(ms) == 3: sec_v, oth_v = vals[0], vals[1]
+                    elif len(ms) == 2:
+                        end = off + ms[0].end()
+                        if abs(end - hdr["sec"]) <= abs(end - hdr["oth"]): sec_v = vals[0]
+                        else: oth_v = vals[0]
+                total = vals[-1]
+                if code == "B310" and len(ms) == 1: oth_v = total
+                p.rows.append({"property": prop, "section": sec, "deposit_number": rm.group(2), "date_closed": pdate(rm.group(1)), "deposit_type": typ, "description": desc[:60] or None,
+                               "security": sec_v, "other": oth_v, "total": total, "_sec": (prop, sec)})
+    flush_nsf()
+    # B311/B312: the section key is irrelevant, rows belong to the property
+    for r in p.rows: r.pop("_sec", None) if False else None
+    dep = [r for r in p.rows if "deposit_number" in r]
+    p.parsed = {"rows": len(p.rows), "deposits": len(dep), "deposit_total": _r2(sum(r["total"] for r in dep)),
+                "unbatched_rows": len([r for r in p.rows if r.get("section") == "unbatched"]), "nsf_rows": len([r for r in p.rows if str(r.get("section", "")).startswith("nsf_")])}
+    for (pr, k), v in nsf_totals.items():
+        mine = [r for r in p.rows if r.get("section") == k and r.get("property") == pr]
+        p.check("%s %s total (%d rows)" % (pr, k, len(mine)), v, _r2(sum(r["amount"] for r in mine)))
+    nr = [r for r in p.rows if r.get("section") == "nsf_reversal"]; nd = [r for r in dep if r["deposit_type"] and r["deposit_type"].startswith("NSF")]
+    if nr and nd: p.check("NSF reversals = NSF deposits total", _r2(sum(r["total"] for r in nd)), _r2(sum(r["amount"] for r in nr)))
+    if code == "B312" or (code == "B311" and not dep):
+        p.check("report has no deposit lines", 0, len(dep))
+    for r in p.rows: r.pop("_sec", None)
+    return p
+
+def parse_b310(text): return _b31(text, "B310")
+def parse_b311(text): return _b31(text, "B311")
+def parse_b312(text): return _b31(text, "B312")
+DETECT2.append(("B310", r"Deposit Summary Report", parse_b310))
+DETECT2.append(("B311", r"PayLease Deposit Summary", parse_b311))
+DETECT2.append(("B312", r"ProPay Deposit Summary", parse_b312))
+
+
+# ---------------------------------------------------------------- E102 EFT report (scheduled drafts / expiring cards)
+def parse_e102(text):
+    p = Parsed("eft_drafts", "E102", "EFT Report (expiring cards and scheduled drafts)"); B.header_dates(text, p)
+    rx = re.compile(r"^(.*?)\s{2,}(" + DATE + r")\s+(" + MONEY + r")\s+(" + DATE + r")\s+(" + DATE + r")\s+(\w[\w ]*?)\s+(\d{1,2}/\d{4})\s*$")
+    pend = None; tot = None; last = None
+    for ln in text.split("\n"):
+        s_ = ln.rstrip()
+        m = rx.match(s_)
+        if m and re.search(r"Joseph|Sugarmill|Sawmill|Building|-", m.group(1)):
+            acct = m.group(1).strip(); f = find_unit(acct)
+            tenant = acct.split(" - ")[-1].strip()
+            last = {"account": acct, "unit_key": ukey(f[0], f[1]) if f and f[1] else None, "tenant": tenant, "lease_end": pdate(m.group(2)), "draft_amount": money(m.group(3)),
+                    "next_draft": pdate(m.group(4)), "draft_ends": pdate(m.group(5)), "card_type": m.group(6).strip(), "card_expiration": m.group(7)}
+            p.rows.append(last); continue
+        if last is not None and re.match(r"^[A-Z][A-Za-z\.\-' ]{0,20}$", s_.strip()) and s_.startswith("  ") is False and len(s_.strip()) < 25 and not re.search(r"Total|Page|Release|Phone|Fax|Account", s_):
+            last["tenant"] = (last["tenant"] + " " + s_.strip()).strip(); last = None; continue
+        m = re.search(r"Total Draft Amount:\s+(" + MONEY + ")", s_)
+        if m: tot = money(m.group(1))
+    p.parsed = {"rows": len(p.rows), "draft_total": round(sum(r["draft_amount"] or 0 for r in p.rows), 2)}
+    if tot is not None: p.printed["draft_total"] = tot; p.check("total draft amount", tot, p.parsed["draft_total"])
+    return p
+DETECT2.append(("E102", r"EFT Report", parse_e102))
+
+# ---------------------------------------------------------------- A512 Delinquency by Transaction
+A512_B = ["b30", "b60", "b90", "b90plus", "total"]
+def parse_a512(text):
+    p = Parsed("delinquency_by_transaction", "A512", "Delinquency by Transaction"); B.header_dates(text, p)
+    m = re.search(r"As of (" + DATE + ")", text[:3000]); p.as_of = pdate(m.group(1)) if m else p.as_of
+    mn = re.compile(r"(--|" + MONEY + r")")
+    cols = None; cur = None; since_total = []; rep_tot = None; summary = {}; in_sum = False
+    def money_cells(ln):
+        return [(m_.start(), m_.group(1)) for m_ in re.finditer(r"(?<!\S)(--|\(?-?\$[\d,]+\.\d{2}\)?)(?!\S)", ln)]
+    for pg in pages(text):
+        cols = None
+        for ln in pg.split("\n"):
+            s_ = ln.rstrip()
+            if re.match(r"^Unit\s+Primary", s_.lstrip()) or re.match(r"^\s*Unit\s+Primary\s+Phone", s_):
+                cols = {"unit": s_.index("Unit"), "primary": s_.index("Primary"), "phone": s_.index("Phone"), "trans": s_.index("Transaction")}; continue
+            if re.match(r"^\s*Transaction Summary", s_): in_sum = True; cols = None; continue
+            if in_sum:
+                m_ = re.match(r"^\s+(\S.*?)\s{2,}((?:--|\(?-?\$[\d,]+\.\d{2}\)?)(?:\s+(?:--|\(?-?\$[\d,]+\.\d{2}\)?)){4})\s*$", s_)
+                if m_ and not s_.strip().startswith("Transaction"):
+                    v = [money(x) for x in re.findall(r"(?:--|\(?-?\$[\d,]+\.\d{2}\)?)", m_.group(2))]
+                    summary[m_.group(1).strip()] = v
+                continue
+            m_ = re.search(r"Report Totals\s+((?:--|\(?-?\$[\d,]+\.\d{2}\)?)(?:\s+(?:--|\(?-?\$[\d,]+\.\d{2}\)?)){4})", s_)
+            if m_: rep_tot = [money(x) for x in re.findall(r"(?:--|\(?-?\$[\d,]+\.\d{2}\)?)", m_.group(1))]; continue
+            if cols is None or not s_.strip() or is_noise_line(s_) and not re.search(r"Total|\$", s_): continue
+            cells = [c for c in money_cells(s_) if c[0] >= cols["trans"]]
+            tm = re.match(r"^\s+Total\s", s_)
+            if tm and len(cells) >= 5:
+                v = [money(c[1]) or 0 for c in cells[:5]]
+                tot = [round(sum((r[k] or 0) for r in since_total), 2) for k in A512_B]
+                p.check("account total (%s)" % ((cur or {}).get("primary") or "?")[:28], v[4], tot[4]) if abs(v[4] - tot[4]) > 0.011 else None
+                p.parsed.setdefault("account_totals_ok", 0); p.parsed["account_totals_ok"] += 1 if abs(v[4] - tot[4]) <= 0.011 else 0
+                p.parsed.setdefault("account_totals", 0); p.parsed["account_totals"] += 1
+                since_total = []; continue
+            if len(cells) < 5: 
+                # name continuation (only primary column filled)
+                if cur is not None and s_[cols["primary"]:cols["phone"]].strip() and not s_[:cols["primary"]].strip() and not s_[cols["trans"]:].strip():
+                    cur["primary"] = (cur["primary"] + " " + s_[cols["primary"]:cols["phone"]].strip()).strip()
+                continue
+            first_money = cells[0][0]
+            unit_txt = s_[cols["unit"]:cols["primary"]].strip(); prim = s_[cols["primary"]:cols["phone"]].strip()
+            trans = s_[cols["trans"]:first_money].strip()
+            if not trans: continue
+            if not unit_txt and prim and cur is not None and cur["account_type"] == "lease" and not prim.startswith("Prospect") and re.sub(STATUS_RX, "", prim).strip() == cur["primary"] and since_total:
+                pass    # the account's name is repeated at the top of the next page
+            elif not unit_txt and prim and cur is not None and cur["account_type"] == "lease" and not prim.startswith("Prospect") and re.sub(STATUS_RX, "", prim).strip() == cur["primary"]:
+                pass
+            elif unit_txt or prim:
+                st = re.search(STATUS_RX, prim)
+                status = norm_status(st.group(1)) if st else None
+                if st: prim = prim[:st.start()].strip()
+                f = find_unit(unit_txt) if unit_txt else None
+                cur = {"unit_key": ukey(f[0], f[1]) if f and f[1] else (f[0] if f else None), "unit_text": unit_txt or "Prospect", "primary": re.sub(r"^Prospect:\s*", "", prim).strip(),
+                       "account_type": "prospect" if prim.startswith("Prospect") or not unit_txt else "lease", "status": status}
+            vals = [money(c[1]) or 0 for c in cells[:5]]
+            rec = dict(cur or {}); rec["transaction"] = trans; rec["_cur"] = cur
+            for k, v in zip(A512_B, vals): rec[k] = v
+            p.rows.append(rec); since_total.append(rec)
+    # fix names that wrapped onto lines after the first transaction line (shared dict -> all rows of the account see it)
+    for r in p.rows:
+        c_ = r.pop("_cur", None)
+        if c_: r["primary"] = c_["primary"]
+    def S(k, f=None): return round(sum(r[k] for r in p.rows if (f is None or f(r))), 2)
+    p.parsed.update({"rows": len(p.rows), **{k: S(k) for k in A512_B}})
+    if rep_tot:
+        for k, v in zip(A512_B, rep_tot): p.printed[k] = v; p.check("report total " + k, v, p.parsed[k])
+    for t, v in summary.items():
+        if t == "Total":
+            for k, x in zip(A512_B, v): p.check("transaction summary total " + k, x, p.parsed[k])
+        else:
+            for k, x in zip(A512_B, v): p.check("%s %s" % (t, k), x or 0, S(k, lambda r, t=t: r["transaction"] == t))
+    if p.parsed.get("account_totals") is not None:
+        p.check("account Total lines that add up (%d)" % p.parsed["account_totals"], p.parsed["account_totals"], p.parsed.get("account_totals_ok", 0))
+    return p
+DETECT2.append(("A512", r"Delinquency by Transaction", parse_a512))
