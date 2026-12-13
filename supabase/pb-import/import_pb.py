@@ -15,6 +15,7 @@ KIND   ledger | receipts | aging | recurring | deposits | directory | settings
 Expected columns (header names are matched loosely: case, spaces and punctuation ignored; extra columns are ignored;
 title rows above the header are skipped). See README.md for the full list and aliases.
 """
+import json, sys
 import argparse, csv, datetime as dt, hashlib, os, re, sys, uuid
 
 PROPERTY_DEFAULT = "stone-creek"
@@ -327,10 +328,24 @@ def settings_sql(rows, sid, a):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("kind", choices=list(ALIASES)); ap.add_argument("file")
-    ap.add_argument("--as-of", required=True); ap.add_argument("--period-start"); ap.add_argument("--period-end")
+    ap.add_argument("kind", choices=list(ALIASES) + ["auto"]); ap.add_argument("file", help="a file, or a folder for 'auto'")
+    ap.add_argument("--as-of"); ap.add_argument("--period-start"); ap.add_argument("--period-end")
     ap.add_argument("--property", default=PROPERTY_DEFAULT); ap.add_argument("--out", default="./out"); ap.add_argument("--check", action="store_true")
+    ap.add_argument("--index", help="auto: index.csv with file,code,report,as_of hints (default: <folder>/index.csv)")
+    ap.add_argument("--json", action="store_true", help="auto: print the summary as JSON")
     a = ap.parse_args()
+    if a.kind == "auto":
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import pb_auto
+        summ = pb_auto.run(a.file, a.out, a.check, a.property, a.index)
+        if a.json: print(json.dumps(summ, indent=1, default=str)); return
+        print("%-60s %-5s %-20s %-6s %-7s %-10s %5s %5s  checks" % ("file", "code", "kind", "aud", "status", "as_of", "rows", "lines"))
+        for x in summ:
+            print("%-60s %-5s %-20s %-6s %-7s %-10s %5d %5d  %d ok / %d bad%s" % (x["file"][:60], x["code"] or "-", x["kind"], x["audience"], x["status"], x["as_of"] or "-",
+                  x["rows"], x["lines"], x["checks_ok"], x["checks_bad"], ("  [" + "; ".join(c[0] for c in x["checks"] if not c[1]) + "]") if x["checks_bad"] else ""))
+        print("%d file(s); %s" % (len(summ), "dry run, nothing written" if a.check else "SQL written to " + a.out))
+        return
+    if not a.as_of: ap.error("--as-of is required for %s" % a.kind)
     rows = read_rows(a.file); hi = find_header(rows, a.kind); m = map_cols(rows[hi], a.kind)
     data = build(a.kind, rows, hi, m, a)
     print("file: %s   header row: %d   data rows kept: %d" % (os.path.basename(a.file), hi + 1, len(data)))

@@ -48,3 +48,25 @@ Table names: pb_receipts, pb_aging, pb_recurring_charges, pb_deposit_detail work
 - Rent collection: any lease with ledger rows on or after the first of the chosen month shows basis "ledger" (exact paid, late fees already charged, running balance). Others stay "balance estimate".
 - Aging buckets: from pb_aging (latest as_of per lease) when loaded; otherwise from the Nov 18 A578 open items.
 - Tenants: lease dates, rent, deposit and balance still come from the rent roll tables (leases). To refresh those, load a new Rent Roll A410 (see stonecreek-notes/rentroll/parse.py + load.sql).
+
+
+## Auto mode: a whole folder of PropertyBoss exports (Dec 13, 2026)
+
+```
+python3 import_pb.py auto /path/to/export-folder --check          # dry run: what each file is, rows, totals checks
+python3 import_pb.py auto /path/to/export-folder --out ./out-auto # write SQL (apply the files in name order)
+```
+
+- Finds every PDF, CSV and Excel file (and reads `index.csv` hints: file, code, report, as_of).
+- Works out the report from the PropertyBoss code in the header (A410, A411, A158, A140, A310, A135, A450, A578, B320, B525 have
+  parsers in `pb_pdf.py`), else from the title / file name (ledger, receipts, aging, GL, trial balance, bills, vendors, check register,
+  bank deposits, income statement, budget, moves, notices...).
+- Every file goes into `pb_reports` (one row per file, keyed by sha256, so re-running is safe), its text into `pb_report_lines`,
+  parsed rows into `pb_report_rows`. Ledgers/receipts/aging/recurring/deposits/directory/settings from CSV/Excel also load the older
+  `pb_*` tables (the `*_legacy_*.sql` files).
+- Totals checks: each parser compares its sums with the totals printed on the report; `--check` lists any that are off.
+- Privacy: phones, emails and SSN/card-like digit runs are masked in stored text and row data (the database also refuses them).
+  Phones/emails from lease listings are written to `out/contacts/*.sql` only; apply those on purpose (admin/manager-only table).
+- Audience: accounting reports (GL, trial balance, bills, vendors, checks, bank deposits, income statement, budget, balance sheet,
+  owner statements) and anything unrecognised are `owner` (Brian only, `is_owner()`); tenant reports are `staff`.
+- Tested on the 18 real PDFs Brandie emailed (Nov 18 to Dec 9, 2026): every printed total matches.

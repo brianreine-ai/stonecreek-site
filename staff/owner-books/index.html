@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Owner books | Stone Creek Apartments staff</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#1d4f91">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://dqgvhwyqsyzgwojsnhhd.supabase.co; base-uri 'self'; form-action 'self'">
+<link rel="icon" href="../../favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="../../assets/favicon-32.png">
+<link rel="apple-touch-icon" href="../../apple-touch-icon.png">
+<link rel="stylesheet" href="../../assets/forms.css">
+<link rel="stylesheet" href="../../assets/staff.css">
+<link rel="stylesheet" href="../../assets/rentroll.css">
+<link rel="stylesheet" href="../../assets/pms.css">
+<link rel="stylesheet" href="../../assets/tenants.css">
+<link rel="stylesheet" href="../../assets/pbview.css">
+</head>
+<body data-page="books">
+<header>
+ <div class="wrap">
+  <a href="../../" aria-label="Stone Creek Apartments home"><img src="../../assets/logo.jpg" alt="Stone Creek Apartments logo" width="409" height="152"></a>
+  <div class="who" id="who" hidden><span id="whoname"></span> <a class="btn btn-ghost" href="../">Office</a></div>
+ </div>
+</header>
+
+<main class="wrap wide rr-wide">
+ <div id="loading" class="lead">Loading...</div>
+ <section id="needsignin" hidden>
+  <h1>Owner books</h1>
+  <div class="box warn">Please sign in on the <a href="../">staff page</a> first, then come back here.</div>
+ </section>
+ <section id="nostaff" hidden>
+  <h1>Owner books</h1>
+  <div class="box warn">This login does not have access to this page. Ask the office manager.</div>
+ </section>
+ <section id="app" hidden>
+  <nav id="staffnav"></nav>
+  <h1>Owner books</h1>
+  <p class="lead">Accounting reports from PropertyBoss. Owner only.</p>
+  <div class="tabs" id="pbtabs" role="tablist"></div>
+  <div class="kpis" id="kpis"></div>
+  <div class="toolbar">
+   <label for="q" class="lab">Search</label>
+   <input type="search" id="q" placeholder="Search this list..." autocomplete="off">
+   <button type="button" class="btn btn-ghost" id="refresh">Refresh</button>
+   <button type="button" class="btn btn-ghost" id="csv">Download CSV</button>
+   <span class="hint" id="count" aria-live="polite"></span>
+  </div>
+  <div id="empty" hidden></div>
+  <div class="tablewrap" id="tablebox" hidden>
+   <table class="rr tn">
+    <thead><tr id="thead"></tr></thead>
+    <tbody id="tbody"></tbody>
+    <tfoot id="tfoot"></tfoot>
+   </table>
+  </div>
+  <div class="hint" id="source"></div>
+  <section id="raw" class="card" hidden></section>
+ </section>
+</main>
+
+<footer><div class="wrap wide">Owner only. Accounting reports are not shown to staff.</div></footer>
+
+<script src="../../assets/config.js"></script>
+<script src="../../assets/vendor/supabase-js-2.120.0.umd.js"></script>
+<script src="../../assets/sc-common.js"></script>
+<script src="../../assets/staff-nav.js"></script>
+<script src="../../assets/pbview.js"></script>
+</body>
+</html>
