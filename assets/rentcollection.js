@@ -76,7 +76,7 @@
     var fee = n(r.fee_amount), ru = state.rule;
     if (ru) {
       var sysDay = (ru.rent_due_day || 1) + (ru.grace_days || 0) + 1;
-      box.appendChild(note("warn", "Late fee mismatch (nothing changed): the leases say the $" + fee.toFixed(0) + " late fee is charged on the 4th. The system setting has " + (ru.grace_days || 0) + " grace days, so it starts on day " + sysDay + ". The Late fee day box shows either one. Changing the setting waits for Brian's OK."));
+      box.appendChild(note("warn", "Late fee mismatch (nothing changed): the leases say the $" + fee.toFixed(0) + " late fee is charged on the 4th. The system setting has " + (ru.grace_days || 0) + " grace days, so it starts on day " + sysDay + ". The Late fee day box shows either one. Changing the setting waits for the owner's OK."));
     }
     if (state.rows.length && state.rows[0].basis !== "ledger") box.appendChild(note("hint", "Paid and late fees are estimated from each unit's PropertyBoss balance (rent roll, " + S.day(r.balance_as_of) + "). Exact paid dates and fees already charged load from the PropertyBoss ledger and receipts reports."));
     if (sel !== curm && r.basis !== "ledger") box.appendChild(note("warn", "This month has no ledger data yet, so the figures are today's balances and are not accurate for a past month."));
