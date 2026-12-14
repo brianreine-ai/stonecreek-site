@@ -47,7 +47,10 @@ Deno.serve(async (req) => {
 
     const redirectTo = REDIRECTS[origin] ?? LIVE;
     const { data, error } = await db.auth.admin.generateLink({ type: "magiclink", email, options: { redirectTo } });
-    const link = data?.properties?.action_link;
+    // Link straight to our staff page with the one-time token hash. Supabase's own action link redirects to the
+    // Site URL unless the address is on the redirect allow list, and the preview address is not on it.
+    const th = data?.properties?.hashed_token;
+    const link = th ? `${redirectTo}?token_hash=${encodeURIComponent(th)}&type=magiclink` : undefined;
     if (error || !link) { console.error("staff-magic: generateLink failed", error?.message); return json(req, { ok: true }); }
 
     const user = Deno.env.get("ALERT_SMTP_USER"), pass = Deno.env.get("ALERT_SMTP_PASS");

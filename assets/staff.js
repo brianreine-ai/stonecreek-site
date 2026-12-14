@@ -142,6 +142,16 @@
   // ---------- start ----------
   // True while the person arrived from a reset link and still has to choose a new password.
   var recovering = /[#&]type=recovery(&|$)/.test(location.hash);
+  // Sign-in link from "Email me a sign-in link": ?token_hash=...&type=magiclink signs in with no password.
+  function takeMagicLink() {
+    var q = new URLSearchParams(location.search);
+    var th = q.get("token_hash");
+    if (!th || q.get("type") !== "magiclink") return Promise.resolve();
+    history.replaceState(null, "", location.pathname);
+    return sb.auth.verifyOtp({ token_hash: th, type: "magiclink" }).then(function (r) {
+      if (r.error) { show("signin"); err("signinerr", "That sign-in link has expired or was already used. Type your email and tap 'Email me a sign-in link' for a new one."); }
+    });
+  }
   function start() {
     show("loading");
     sb.auth.getSession().then(function (r) {
@@ -467,5 +477,5 @@
   }
 
   // go
-  start();
+  takeMagicLink().then(start, start);
 })();
