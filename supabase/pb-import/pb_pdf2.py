@@ -1254,3 +1254,117 @@ def parse_a130(text):
     if "market_rent" in totals: p.check("total market rent", totals["market_rent"], p.parsed["market_rent"])
     return p
 DETECT2.append(("A130", r"Unit Availability and Pre-Leased Report", parse_a130))
+
+
+# ================================================================ batch 9: A154 Lease Rent Changes History, A156 Renewal Report, A136 Property Vacancy Summary
+D9 = r"\d{1,2}/\d{1,2}/\d{4}"
+M9 = r"\(?\$[\d,]+\.\d\d\)?|--"
+def _unit9(txt, bld):
+    txt = txt.strip()
+    m = re.search(r"(\d{3,4}) Jo\w+ Str\w*\s*-\s*(\d{1,4})", txt)
+    if m: return m.group(1), ukey(m.group(1), m.group(2))
+    m = re.search(r"Building (\d+)\s*-\s*(\d{1,4})", txt)
+    if m: return bld, ukey(m.group(1), m.group(2))
+    m = re.match(r"^(\d{2,4})$", txt)
+    if m and bld: return bld, ukey(bld, m.group(1))
+    return bld, txt
+def _m9(x): return None if x == "--" else money(x)
+def parse_a154(text):
+    p = Parsed("lease_rent_changes", "A154", "Lease Rent Changes History"); B.header_dates(text, p)
+    p.period_start = p.period_end = None   # as-of report; date pairs in the body are lease terms
+    bld = None; rec = None; tot = None
+    head_rx = re.compile(r"^(\S.*?)\s{2,}(" + D9 + r")\s*-\s*(" + D9 + r")?\s*(.*)$")
+    cont_rx = re.compile(r"^\s{10,}(" + D9 + r")\s*-\s*(" + D9 + r")?\s*(.*)$")
+    for pg in pages(text):
+        for ln in pg.split("\n"):
+            if not ln.strip() or re.search(r"Page \d+ of|Release 10|Lease Rent Changes History|Stone Creek Apartments|Slidell, LA 70458\s*$|Phone:|Fax:|Current Leases|Unit\s+Lease Start|^\s+Date\s|^\s+Amount\s*$", ln): continue
+            m = re.match(r"^\s*Totals\s+(" + M9 + r")\s+(" + M9 + r")\s+(" + M9 + r")", ln)
+            if m: tot = [_m9(x) for x in m.groups()]; continue
+            hm = head_rx.match(ln)
+            if hm and not ln.startswith(" "):
+                bld, uk = _unit9(hm.group(1), bld)
+                rest = hm.group(4)
+                mm = re.search(D9 + "|" + M9, rest); name = (rest[:mm.start()] if mm else rest).strip()
+                toks = re.findall(D9 + "|" + M9, rest[mm.start():] if mm else "")
+                if rec and uk == rec["unit_key"] and pdate(hm.group(2)) == rec["lease_start"]:   # same lease repeated after a page break: history only
+                    i = next((k for k, t in enumerate(toks) if re.match(D9, t)), None)
+                    if i is not None and len(toks[i + 1:i + 4]) == 3:
+                        a = toks[i + 1:i + 4]; rec["changes"].append({"effective": pdate(toks[i]), "previous": _m9(a[0]), "new": _m9(a[1]), "change": _m9(a[2])})
+                    continue
+                rec = {"unit_text": hm.group(1).strip(), "unit_key": uk, "lease_start": pdate(hm.group(2)), "lease_end": pdate(hm.group(3)) if hm.group(3) else None,
+                       "resident": name or None, "market_rent": None, "current_rent": None, "repeating": None, "changes": []}
+                p.rows.append(rec)
+                mon = [t for t in toks if not re.match(D9, t)]
+                if len(mon) >= 3: rec["market_rent"], rec["current_rent"], rec["repeating"] = _m9(mon[0]), _m9(mon[1]), _m9(mon[2])
+                i = next((k for k, t in enumerate(toks) if re.match(D9, t)), None)
+                if i is not None:
+                    a = toks[i + 1:i + 4]
+                    if len(a) == 3: rec["changes"].append({"effective": pdate(toks[i]), "previous": _m9(a[0]), "new": _m9(a[1]), "change": _m9(a[2])})
+                continue
+            cm = cont_rx.match(ln)
+            if rec and cm:
+                if not rec["lease_end"] and cm.group(2): rec["lease_end"] = pdate(cm.group(2))
+                toks = re.findall(D9 + "|" + M9, cm.group(3))
+                if toks and re.match(D9, toks[0]) and len(toks) >= 4:
+                    rec["changes"].append({"effective": pdate(toks[0]), "previous": _m9(toks[1]), "new": _m9(toks[2]), "change": _m9(toks[3])})
+                continue
+            m = re.match(r"^\s{30,}(" + M9 + r")\s+(" + M9 + r")\s+(" + M9 + r")(.*)$", ln)
+            if rec and m and rec["current_rent"] is None:   # money columns wrapped onto the next line (long names)
+                rec["market_rent"], rec["current_rent"], rec["repeating"] = _m9(m.group(1)), _m9(m.group(2)), _m9(m.group(3))
+                toks = re.findall(D9 + "|" + M9, m.group(4))
+                if toks and re.match(D9, toks[0]) and len(toks) >= 4:
+                    rec["changes"].append({"effective": pdate(toks[0]), "previous": _m9(toks[1]), "new": _m9(toks[2]), "change": _m9(toks[3])})
+                continue
+            m = re.match(r"^\s{10,}(" + D9 + r")\s*$", ln)
+            if rec and m and not rec["lease_end"]: rec["lease_end"] = pdate(m.group(1)); continue
+            m = re.match(r"^\s{10,}(" + D9 + r")\s+(" + M9 + r")\s+(" + M9 + r")\s+(" + M9 + r")\s*$", ln)
+            if rec and m: rec["changes"].append({"effective": pdate(m.group(1)), "previous": _m9(m.group(2)), "new": _m9(m.group(3)), "change": _m9(m.group(4))})
+    for r in p.rows:
+        r["n_changes"] = len(r["changes"]); r["last_change"] = max((c["effective"] for c in r["changes"] if c["effective"]), default=None)
+    p.parsed = {"rows": len(p.rows), "market_rent": round(sum(r["market_rent"] or 0 for r in p.rows), 2), "current_rent": round(sum(r["current_rent"] or 0 for r in p.rows), 2),
+                "repeating": round(sum(r["repeating"] or 0 for r in p.rows), 2), "changes": sum(r["n_changes"] for r in p.rows)}
+    if tot:
+        p.printed = {"market_rent": tot[0], "current_rent": tot[1], "repeating": tot[2]}
+        for k in ("market_rent", "current_rent", "repeating"): p.check("total %s" % k.replace("_", " "), p.printed[k], p.parsed[k])
+    p.check("every lease has a current rent", len(p.rows), sum(1 for r in p.rows if r["current_rent"] is not None))
+    p.check("each change: new - previous = change", 0, sum(1 for r in p.rows for c in r["changes"] if None not in (c["previous"], c["new"], c["change"]) and abs(c["new"] - c["previous"] - c["change"]) > 0.011))
+    return p
+DETECT2.append(("A154", r"Lease Rent Changes History Report", parse_a154))
+
+def parse_a156(text):
+    p = Parsed("renewals", "A156", "Renewal Report"); B.header_dates(text, p)
+    bld = None; rec = None
+    head_rx = re.compile(r"^(\S.*?|\s+\d{2,4})\s{2,}(\S.*?)\s{2,}(\S.*?)\s{2,}(" + M9 + r")\s+(" + M9 + r")\s+(" + M9 + r")(?:\s+(" + M9 + r"))?\s+(" + D9 + r")\s*$")
+    for ln in text.split("\f")[0].split("\n"):
+        hm = head_rx.match(ln)
+        if hm and not re.search(r"Description of Charges", ln):
+            bld, uk = _unit9(hm.group(1), bld)
+            rec = {"unit_text": hm.group(1).strip(), "unit_key": uk, "resident": hm.group(2).strip(), "charges": [{"name": hm.group(3).strip(), "amount": _m9(hm.group(4))}],
+                   "new_rent": _m9(hm.group(5)), "increase": _m9(hm.group(6)), "additional_deposit": _m9(hm.group(7)) if hm.group(7) else None, "due_by": pdate(hm.group(8)), "total": None}
+            p.rows.append(rec); continue
+        m = re.match(r"^\s{30,}(\S.*?)\s{2,}(" + M9 + r")\s*$", ln)
+        if rec and m:
+            if m.group(1).strip() == "Total": rec["total"] = _m9(m.group(2))
+            else: rec["charges"].append({"name": m.group(1).strip(), "amount": _m9(m.group(2))})
+    for r in p.rows:
+        if r["total"] is None: r["total"] = round(sum(c["amount"] or 0 for c in r["charges"]), 2)
+    p.parsed = {"rows": len(p.rows), "new_rent": round(sum(r["new_rent"] or 0 for r in p.rows), 2), "total": round(sum(r["total"] for r in p.rows), 2)}
+    p.check("each lease: charges add up to its total", 0, sum(1 for r in p.rows if abs(sum(c["amount"] or 0 for c in r["charges"]) - r["total"]) > 0.011))
+    p.check("every row has a renewal due-by date", len(p.rows), sum(1 for r in p.rows if r["due_by"]))
+    p.notes.append("PropertyBoss default criteria: due-by dates run 2017-2024, so this is a list of old renewal offers, not upcoming renewals")
+    return p
+DETECT2.append(("A156", r"Renewal Report", parse_a156))
+
+def parse_a136(text):
+    p = Parsed("vacancy_summary", "A136", "Property Vacancy Summary"); B.header_dates(text, p)
+    m = re.search(r"As Of (" + D9 + ")", text); p.as_of = pdate(m.group(1)) if m else p.as_of
+    m = re.search(r"Statuses:\s*(\S.*)", text); st = m.group(1).strip() if m else None
+    for ln in text.split("\f")[0].split("\n"):
+        m = re.match(r"^(\S.*?)\s{2,}Rent:\s*(" + M9 + r")\s+Date Available:\s*(" + D9 + ")", ln)
+        if m:
+            _, uk = _unit9(m.group(1), None)
+            p.rows.append({"unit_text": m.group(1).strip(), "unit_key": uk, "rent": _m9(m.group(2)), "available": pdate(m.group(3)), "statuses": st})
+    p.parsed = {"rows": len(p.rows), "statuses": st}
+    p.check("unit headings = unit detail lines", len(re.findall(r"^\S.*Street-\d+\s*$", text, re.M)), len(p.rows))
+    return p
+DETECT2.append(("A136", r"Property Vacancy Summary Report", parse_a136))

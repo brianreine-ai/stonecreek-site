@@ -251,7 +251,7 @@ def parse_a158(text):
     for pg in pages(text):
         if done: break
         lines = pg.split("\n")
-        hdr = [l for l in lines if re.search(r"Community-Unit\s+Address\s+Residents", l)]
+        hdr = [l for l in lines if re.search(r"(?:Community|Property)-Unit\s+Address\s+(?:Residents|Tenants)", l)]
         if not hdr: continue
         h = hdr[0]; lx = h.find("Lease"); sx = h.find("Specifications"); nx = h.find("Notes")
         rec = None
