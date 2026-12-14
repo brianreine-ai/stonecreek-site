@@ -1440,3 +1440,106 @@ def parse_a175(text):
     p.check("|profit/loss| = applied on every line", 0, sum(1 for r in p.rows if abs(abs(r["pl"]) - abs(r["applied"])) > 0.011))
     return p
 DETECT2.append(("A175", r"Community PL \(Detail\)|Community P&L", parse_a175))
+
+
+# ================================================================ batch 11: A168 Unit Status (staff), A220 / A222 Community P&L summary and by property (OWNER-ONLY)
+MONTHS11 = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+TOK11 = re.compile(r"\(?\$[\d,]+\.\d\d\)?|(?<!\S)-(?!\S)")
+def _pl_line(ln):
+    m = re.match(r"^\s*(.+?)\s{2,}(?=\(?\$|-\s)", ln)
+    if not m: return None
+    toks = TOK11.findall(ln[m.end():])
+    if len(toks) != 13: return None
+    v = [0.0 if t == "-" else money(t) for t in toks]
+    return m.group(1).strip(), v
+def _pl_parse(text, p, by_property):
+    sec = None; printed = {}; grand = None
+    for ln in text.split("\n"):
+        if not ln.strip() or re.search(r"Page \d+ of|Release 10|Community PL|Profit/Loss Statement|Stone Creek Apartments\s*$|^\s+400 Joseph Street\s*$|Slidell, LA 70458|Phone:|Fax:|Transaction Name|^\s+\d{1,2}/\d{1,2}/\d{4}", ln): continue
+        if by_property and not ln.startswith(" ") and not TOK11.search(ln): sec = ln.strip(); continue
+        r = _pl_line(ln)
+        if not r: continue
+        name, v = r
+        if name == "Grand Totals" or (not by_property and name == "Totals"): grand = v; continue
+        if name == "Totals": printed[sec] = v; continue
+        rec = {"property": sec, "transaction": name, "total": v[12], **{MONTHS11[i]: v[i] for i in range(12)}}
+        p.rows.append(rec)
+    p.check("every line: 12 months add up to its total", 0, sum(1 for r in p.rows if abs(sum(r[m] for m in MONTHS11) - r["total"]) > 0.011))
+    for sec_, v in printed.items():
+        rs = [r for r in p.rows if r["property"] == sec_]
+        bad = [MONTHS11[i] for i in range(12) if abs(sum(r[MONTHS11[i]] for r in rs) - v[i]) > 0.011] + (["total"] if abs(sum(r["total"] for r in rs) - v[12]) > 0.011 else [])
+        p.check("%s totals by month and year (lines not matching)" % sec_, 0, len(bad))
+        if bad: p.notes.append("%s: printed totals differ for %s" % (sec_, ",".join(bad)))
+    if grand:
+        p.printed = {"grand": dict(zip(MONTHS11 + ["total"], grand)), "properties": len(printed)}
+        for i, k in enumerate(MONTHS11 + ["total"]): p.check("grand total %s" % k, grand[i], round(sum(r[k] for r in p.rows), 2))
+    by = {}
+    for r in p.rows: by[r["transaction"]] = round(by.get(r["transaction"], 0) + r["total"], 2)
+    p.parsed = {"rows": len(p.rows), "total": round(sum(r["total"] for r in p.rows), 2), "rent_due": by.get("Rent Due"), "by_transaction": by,
+                "by_month": {k: round(sum(r[k] for r in p.rows), 2) for k in MONTHS11}, "properties": len({r["property"] for r in p.rows})}
+    p.period_start = p.period_start or None
+    return p
+def parse_a220(text):
+    title = "Property Manager Profit/Loss Statement" if "Profit/Loss Statement" in text[:2000] else "Community P&L (Summary)"
+    p = Parsed("pl_summary", "A220", title); B.header_dates(text, p)
+    return _pl_parse(text, p, False)
+DETECT2.append(("A220", r"Community PL \(Summary\)|Property Manager Profit/Loss Statement", parse_a220))
+def parse_a222(text):
+    p = Parsed("pl_by_property", "A222", "Community P&L (by Property)"); B.header_dates(text, p)
+    return _pl_parse(text, p, True)
+DETECT2.append(("A222", r"Community PL \(by Property\)", parse_a222))
+
+def parse_a168(text):
+    p = Parsed("unit_status", "A168", "Unit Status"); B.header_dates(text, p)
+    m = re.search(r"As of (" + D9 + ")", text); p.as_of = pdate(m.group(1)) if m else p.as_of
+    lines = text.split("\n"); mode = None; typ = None; summ = []; summ_tot = None; grp = {}; rep_tot = None
+    sx = re.compile(r"^(\S+)?\s+(\d+)\s+(\d+)\s+(" + M9 + r")\s+(" + M9 + r")\s+(" + M9 + r")\s+(?:(" + M9 + r")\s+)?(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)%\s*$")
+    for ln in lines:
+        if re.match(r"^Summary by Type", ln): mode = "sum"; continue
+        if re.match(r"^Detail by Type", ln): mode = "det"; typ = ""; continue
+        if mode == "sum":
+            mm = sx.match(ln)
+            if mm:
+                g = mm.groups()
+                rec = {"sq_ft_type": g[0] or "", "units": int(g[1]), "footage": int(g[2]), "avg_market": money(g[3]), "market_per_sqft": money(g[4]), "avg_actual": money(g[5]),
+                       "actual_per_sqft": money(g[6]) if g[6] else None, "occupied": int(g[7]), "vacant": int(g[8]), "on_notice": int(g[9]), "notice_preleased": int(g[10]), "vacant_preleased": int(g[11]), "occupied_pct": int(g[12])}
+                if g[0] is None and summ: summ_tot = rec
+                else: summ.append(rec)
+            continue
+        if mode != "det": continue
+        m = re.match(r"^Report Totals\s+(\d+)\s+([\d.]+)\s+(" + M9 + r")\s+(" + M9 + r")\s+(\d+)%", ln)
+        if m: rep_tot = {"units": int(m.group(1)), "potential": money(m.group(3)), "market_total": money(m.group(4))}; continue
+        m = re.match(r"^([\d.]+)\s*$", ln)
+        if m: typ = m.group(1); continue
+        m = re.match(r"^\s+(\d+)\s+([\d.]+)\s+(" + M9 + r")\s+(" + M9 + r")\s+(\d+)%\s*$", ln)
+        if m: grp[typ] = {"units": int(m.group(1)), "potential": money(m.group(3)), "market_total": money(m.group(4))}; continue
+        m = re.match(r"^(vacant|occupied|on notice|notice preleased|vacant preleased|pre-?leased)\s+(\d+)\s+([\d.]+)\s+(.*)$", ln, re.I)
+        if m:
+            mons = [money(x) for x in re.findall(M9, m.group(4))]
+            if len(mons) == 4: continue     # status subtotal line
+            st = m.group(1).lower()
+            rec = {"row_type": "unit", "sq_ft_type": typ, "status": st, "sq_ft": float(m.group(3)), "lease_rent": None, "market": None}
+            if len(mons) == 2: rec["lease_rent"], rec["market"] = mons
+            elif len(mons) == 1:
+                if st == "vacant": rec["market"] = mons[0]
+                else: rec["lease_rent"] = mons[0]
+            p.rows.append(rec)
+    for r in summ: p.rows.append(dict(r, row_type="summary"))
+    units = [r for r in p.rows if r["row_type"] == "unit"]
+    cnt = {}
+    for r in units: cnt[r["status"]] = cnt.get(r["status"], 0) + 1
+    p.parsed = {"units": len(units), "by_status": cnt, "lease_rent": round(sum(r["lease_rent"] or 0 for r in units), 2), "market": round(sum(r["market"] or 0 for r in units), 2), "types": len(summ)}
+    p.printed = {"summary_total": summ_tot, "report_total": rep_tot, "groups": grp}
+    if rep_tot:
+        p.check("report total units", rep_tot["units"], len(units)); p.check("report total lease rent (potential)", rep_tot["potential"], p.parsed["lease_rent"]); p.check("report total market", rep_tot["market_total"], p.parsed["market"])
+    if summ_tot:
+        p.check("summary total units = unit lines", summ_tot["units"], len(units))
+        p.check("summary occupied = occupied + on notice lines", summ_tot["occupied"], cnt.get("occupied", 0) + cnt.get("on notice", 0))
+        p.check("summary vacant = vacant lines", summ_tot["vacant"], cnt.get("vacant", 0))
+        p.check("summary on notice = on-notice lines", summ_tot["on_notice"], cnt.get("on notice", 0))
+        for k in ("units", "occupied", "vacant", "on_notice"): p.check("summary types add up: %s" % k, summ_tot[k], sum(r[k] for r in summ))
+    p.check("type groups whose units or money differ from their unit lines", 0, len([t for t, g in grp.items() if g["units"] != sum(1 for r in units if r["sq_ft_type"] == t)
+        or abs(g["potential"] - sum(r["lease_rent"] or 0 for r in units if r["sq_ft_type"] == t)) > 0.011 or abs(g["market_total"] - sum(r["market"] or 0 for r in units if r["sq_ft_type"] == t)) > 0.011]))
+    p.notes.append("no unit numbers on this report: units are listed by square-foot type and status only")
+    return p
+DETECT2.append(("A168", r"Unit Status Report", parse_a168))
