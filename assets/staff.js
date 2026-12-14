@@ -445,7 +445,7 @@
     var note = el("textarea"); note.id = "rv-note"; note.maxLength = 2000; note.value = row.decision_note || "";
     sb.from("rent_roll").select("unit_id,building,unit_number,floor_plan,status,market_rent").order("building").order("unit_number").then(function (r) {
       (r.data || []).filter(function (u) { return u.status !== "occupied" || u.unit_id === row.offered_unit_id; }).forEach(function (u) {
-        var m = /^(\d{3}) /.exec(u.building || ""); var o = el("option", null, (m ? m[1] + "-" : "") + u.unit_number + "  " + (u.floor_plan || "") + "  " + (u.status || "") + (u.market_rent ? "  $" + u.market_rent : ""));
+        var m = /^(\d{3}) /.exec(u.building || ""); var o = el("option", null, (m && /^\d{1,2}$/.test(u.unit_number || "") ? m[1] + "-" : "") + u.unit_number + "  " + (u.floor_plan || "") + "  " + (u.status || "") + (u.market_rent ? "  $" + u.market_rent : ""));
         o.value = u.unit_id; unit.appendChild(o);
       });
       unit.value = row.offered_unit_id || "";

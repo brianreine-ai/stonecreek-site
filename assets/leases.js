@@ -46,6 +46,7 @@
     var r = st.res.filter(function (x) { return x.resident_id === $("res-pick").value; })[0];
     if (!r) return;
     $("signer").value = r.name; $("kind").value = "renewal";
+    if (r.email) $("email").value = r.email;
     fillUnit(r.unit_id, r.rent);
     if (r.deposit != null) $("deposit").value = r.deposit;
     if (r.end_date) { var d = new Date(r.end_date + "T12:00:00"); d.setDate(d.getDate() + 1); $("start").value = d.toISOString().slice(0, 10); $("end").value = plusYear($("start").value); }

@@ -19,7 +19,7 @@
     var f = $("fstatus").value, q = $("q").value.trim().toLowerCase();
     return st.rows.filter(function (x) {
       var open = x.status === "requested" || x.status === "confirmed";
-      if (f === "upcoming" && !(open && future(x))) return false;
+      if (f === "upcoming" && !(x.status === "requested" || (x.status === "confirmed" && future(x)))) return false; // requested showings stay listed until confirmed or cancelled, even after the slot time
       if (f === "requested" && x.status !== "requested") return false; // still needs confirming even after the slot time passed
       if (f === "confirmed" && !(x.status === "confirmed" && future(x))) return false;
       if (f === "past" && future(x)) return false;
