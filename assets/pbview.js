@@ -289,6 +289,11 @@
         load: fromAny(["lease_activity"], ACT_IN, act(["Move-Ins"]), actX), kpis: function (res) { kpis([["Move-ins", String(res.rows.length)], ["Deposits held", SC.money(sum(res.rows, "data.deposits_held"))]]); } },
       { id: "moveout", label: "Move-outs", note: "A110: move-outs, evictions and skips, with the deposit held and balance at move-out.", empty: "Needs the PropertyBoss Lease Activity (A110) export.",
         load: fromAny(["lease_activity"], ACT_OUT, act(["Move-Outs", "Evicted", "Skipped"]), actX), kpis: function (res) { kpis([["Move-outs", String(res.rows.length)], ["Balance owed at move-out", SC.money(sum(res.rows, "data.balance"))]]); } },
+      { id: "moveoutreasons", label: "Move-out reasons (A186)", note: "PropertyBoss Move Out Comments (A186), 1/1/2025 to 12/13/2026: one line per reason given (a move-out can give more than one reason). The report has reason codes only, no free-text comments.",
+        empty: "Needs the PropertyBoss Move Out Comments (A186) export.",
+        load: fromAny(["move_out_reasons"], [UNIT, C("data.reason", "Reason"), C("data.lease_contact", "Tenant(s)", "wrap"), C("data.lease_start", "Lease start", "date"), C("data.cancel_date", "Moved out", "date")]),
+        kpis: function (res) { var k = {}, by = {}; res.rows.forEach(function (r) { k[(r.data.unit_key || "") + "|" + r.data.lease_start + "|" + r.data.cancel_date] = 1; by[r.data.reason] = (by[r.data.reason] || 0) + 1; });
+          var top = Object.keys(by).sort(function (a, b) { return by[b] - by[a]; })[0]; kpis([["Reasons given", String(res.rows.length)], ["Move-outs", String(Object.keys(k).length)], ["Top reason", top ? top + " (" + by[top] + ")" : "-"]]); } },
       { id: "transfers", label: "Transfers", empty: "Needs the PropertyBoss Lease Activity (A110) export.", load: fromAny(["lease_activity"], ACT_TR, act(["Transfers"]), actX) },
       { id: "renewed", label: "Renewals done", empty: "Needs the PropertyBoss Lease Activity (A110) export.", load: fromAny(["lease_activity"], ACT_RN, act(["Renewals"]), actX) },
       { id: "notices2", label: "Notices given", empty: "Needs the PropertyBoss Lease Activity (A110) export.", load: fromAny(["lease_activity"], ACT_OUT, act(["Notices Given in Period"]), actX) },
@@ -346,6 +351,10 @@
         load: fromAny(["delinquency_by_transaction"], [UNIT, C("resident", "Account"), C("data.status", "Status"), C("data.transaction", "Charge"), C("data.b30", "0-30", "money"), C("data.b60", "31-60", "money"), C("data.b90", "61-90", "money"), C("data.b90plus", "Over 90", "money"), C("data.total", "Total", "money")]),
         kpis: function (res) { var by = {}; res.rows.forEach(function (r) { by[r.data.transaction] = (by[r.data.transaction] || 0) + (Number(r.data.total) || 0); }); var rent = by["Rent Due"] || 0, lf = by["Late Fee"] || 0, dep = 0; res.rows.forEach(function (r) { if (r.data.account_type === "prospect") dep += Number(r.data.total) || 0; });
           kpis([["Charges", String(res.rows.length)], ["Total owed", SC.money(sum(res.rows, "data.total"))], ["Rent", SC.money(rent)], ["Late fees", SC.money(lf)], ["Prospects", SC.money(dep)], ["Over 90", SC.money(sum(res.rows, "data.b90plus"))]]); } },
+      { id: "latepay", label: "Late payments (A190)", note: "PropertyBoss Late Payment (A190): current leases whose rent is paid only through a date before the report date, with the last payment. Lease terms: rent due on the 1st, $50 late fee from the 4th day after.",
+        empty: "Needs the PropertyBoss Late Payment (A190) export.",
+        load: fromAny(["late_payments"], [UNIT, C("resident", "Tenant"), C("data.tenant_count", "People", "num"), C("data.lease_end", "Lease ends", "date"), C("data.balance", "Balance", "money"), C("data.last_payment", "Last payment", "date"), C("data.paid_thru", "Paid through", "date"), C("data.days_behind", "Days behind", "num")]),
+        kpis: function (res) { var old = res.rows.filter(function (r) { return Number(r.data.days_behind) > 31; }); kpis([["Leases late", String(res.rows.length)], ["Balance", SC.money(sum(res.rows, "data.balance"))], ["Only December unpaid", String(res.rows.length - old.length)], ["More than a month behind", String(old.length)], ["Owed by those", SC.money(sum(old, "data.balance"))]]); } },
     ] },
     more: { owner: false, tabs: [
       { id: "opentx", label: "Open transactions (A574)", empty: "Needs the PropertyBoss Open Transactions (A574) export.",

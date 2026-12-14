@@ -102,6 +102,23 @@
       facts(roc, [["New rent", SC.money(ro.data.new_rent)], ["Increase", SC.money(ro.data.increase)], ["Due by", SC.day(ro.data.due_by)]]);
       var ln2 = el("a", null, "All renewal offers"); ln2.href = "../lease-expirations/#renewoffers"; roc.appendChild(ln2);
     }
+    // late payment (A190) and move-out reasons (A186)
+    var lp = newest(d.history || [], "late_payments");
+    if (lp) {
+      var lpc = card("Late payment (A190)");
+      lpc.appendChild(el("p", "hint", "From the PropertyBoss Late Payment report (A190) as of " + SC.day(lp.as_of) + "."));
+      facts(lpc, [["Balance", SC.money(lp.data.balance)], ["Paid through", SC.day(lp.data.paid_thru)], ["Last payment", SC.day(lp.data.last_payment)], ["Days behind", lp.data.days_behind == null ? "" : String(lp.data.days_behind)]]);
+      var ln3 = el("a", null, "All late payments"); ln3.href = "../delinquency/#latepay"; lpc.appendChild(ln3);
+    }
+    var mo = (d.history || []).filter(function (h) { return h.kind === "move_out_reasons"; });
+    if (mo.length) {
+      var mx2 = mo.map(function (h) { return String(h.as_of); }).sort().pop();
+      var mo2 = mo.filter(function (h) { return String(h.as_of) === mx2; });
+      var moc = card("Move-out reasons (A186)");
+      moc.appendChild(el("p", "hint", "Past move-outs from this unit and the reasons given, from the PropertyBoss Move Out Comments report (A186) as of " + SC.day(mx2) + "."));
+      tbl(moc, [[function (h) { return h.data.cancel_date; }, "Moved out", "date"], [function (h) { return h.data.reason; }, "Reason"], [function (h) { return h.data.lease_contact; }, "Tenant(s)", "wrap"], [function (h) { return h.data.lease_start; }, "Lease start", "date"]], mo2, null);
+      var ln4 = el("a", null, "All move-out reasons"); ln4.href = "../moves/#moveoutreasons"; moc.appendChild(ln4);
+    }
     // ledger
     var lg = card("Ledger");
     if ((d.ledger || []).length) tbl(lg, [["date", "Date", "date"], ["type", "Type"], ["code", "Code"], ["description", "Description", "wrap"], ["amount", "Amount", "money"], ["balance_after", "Balance", "money"]], d.ledger, "amount");

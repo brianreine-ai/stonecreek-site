@@ -173,6 +173,7 @@ def analyse(path, hint=None, prop=SC):
     cn = CODE_FROM_NAME.match(R.file_name)
     m = re.search(r"\b([ABCW]\d{3})\b", head); R.code = (cn.group(1) if cn else None) or (hint.get("code") or None) or (m.group(1) if m else None)
     R.title = next((l.strip() for l in text.split("\n")[:12] if re.search(r"Report|Listing|Roll|Summary|Occupancy|Ledger|Register|Statement|Balance|Budget|Aging|Receivable|Payable", l)), None)
+    if R.title and re.match(r"Late Payment Report\s{2,}A190\s*$", R.title): R.title = "Late Payment Report"   # batch 12: keep older titles unchanged
     code, fn = pb_pdf.detect_pdf(text, R.code)
     if code: R.code = code
     k = KIND_BY_CODE.get(R.code) if fn else None

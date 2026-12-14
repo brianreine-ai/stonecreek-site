@@ -1543,3 +1543,124 @@ def parse_a168(text):
     p.notes.append("no unit numbers on this report: units are listed by square-foot type and status only")
     return p
 DETECT2.append(("A168", r"Unit Status Report", parse_a168))
+
+
+# ================================================================ batch 12: A186 Move Out Comments (reasons), A190 Late Payment
+D12 = r"\d{1,2}/\d{1,2}/\d{4}"
+def _uk12(prop, unit):
+    prop = prop.replace("Strteet", "Street").strip(); unit = unit.strip()
+    if unit == "DummyUnit" or prop.lower() in OTHER_PROPS: return prop, OTHER_PROPS.get(prop.lower(), prop)
+    m = re.match(r"(\d{3,4}) Joseph", prop)
+    if m: return prop, ukey(m.group(1), unit)
+    m = re.match(r"(\d{4})", unit)
+    if prop.startswith("Building 10") and m: return prop, ukey("1000", m.group(1))
+    return prop, unit
+def parse_a186(text):
+    p = Parsed("move_out_reasons", "A186", "Move Out Comments"); B.header_dates(text, p)
+    m = re.search(r"From (" + D12 + r") Thru (" + D12 + r")", text[:3000])
+    if m: p.period_start, p.period_end = pdate(m.group(1)), pdate(m.group(2))
+    if p.period_end: p.as_of = p.period_end
+    sec = None; sec_tot = {}; rep_tot = None; moveouts = None; pend = None; last = None
+    row_rx = re.compile(r"^(\S.*?)\s{2,}(\S+)\s{2,}(\S.*?)\s+(" + D12 + r")\s+(" + D12 + r")\s*$")
+    for pg in pages(text):
+        for ln in pg.split("\n"):
+            s = ln.rstrip()
+            if not s.strip() or re.search(r"A186\s*$|Move Out Comments Report|Page \d+ of|From \d+/\d+/\d{4} Thru|Release 10|Phone: |Fax: |Slidell, LA 70458\s*$|^ 400 Joseph Street\s*$", s): continue
+            if re.match(r"^\s+Property\s+Unit\s+Lease Contact", s): continue
+            m = re.match(r"^\s*Report Total\s+(\d+)", s)
+            if m: rep_tot = int(m.group(1)); continue
+            m = re.match(r"^\s*Total Move-Outs\s+(\d+)", s)
+            if m: moveouts = int(m.group(1)); continue
+            m = re.match(r"^(\S.*?) Total\s+(\d+)\s*$", s)
+            if m: sec_tot[m.group(1).strip()] = int(m.group(2)); continue
+            m = re.match(r"^Building 10\s+(\d{4}) Joseph Street, Slidell, LA(.*)$", s)
+            if m and not re.search(D12, s): pend = (m.group(1), m.group(2).strip()); continue
+            if pend:
+                m = re.match(r"^\s+\d+\s+(.*?)\s+(" + D12 + r")\s+(" + D12 + r")\s*$", s)
+                if m:
+                    last = {"reason": sec, "property": "Building 10", "unit_key": ukey("1000", pend[0]), "unit_text": pend[0] + " Joseph Street", "lease_contact": (pend[1] + " " + m.group(1)).strip(),
+                            "lease_start": pdate(m.group(2)), "cancel_date": pdate(m.group(3))}
+                    p.rows.append(last); pend = None; continue
+            m = row_rx.match(s)
+            if m and sec:
+                prop, uk = _uk12(m.group(1), m.group(2))
+                last = {"reason": sec, "property": prop, "unit_key": uk, "unit_text": m.group(2), "lease_contact": m.group(3).strip(), "lease_start": pdate(m.group(4)), "cancel_date": pdate(m.group(5))}
+                p.rows.append(last); continue
+            if s.startswith(" ") and last and not re.search(D12, s):
+                last["lease_contact"] = (last["lease_contact"] + ("" if last["lease_contact"].endswith(";") or len(s.strip()) < 3 else " ") + s.strip()).strip(); continue
+            if not s.startswith(" ") and not re.search(D12, s):
+                sec = s.strip(); continue
+            p.notes.append("unparsed: " + s.strip()[:60])
+    for r in p.rows: r["lease_contact"] = re.sub(r"\s+", " ", r["lease_contact"]).replace(" ;", ";")
+    keys = {(r["unit_key"], r["lease_start"], r["cancel_date"]) for r in p.rows}
+    by = {}
+    for r in p.rows: by[r["reason"]] = by.get(r["reason"], 0) + 1
+    p.parsed = {"rows": len(p.rows), "move_outs": len(keys), "reasons": by}
+    for k, v in sec_tot.items(): p.check("%s total" % k, v, by.get(k, 0))
+    if rep_tot is not None: p.printed["report_total"] = rep_tot; p.check("report total (reasons)", rep_tot, len(p.rows))
+    if moveouts is not None: p.printed["move_outs"] = moveouts; p.check("total move-outs (distinct leases)", moveouts, len(keys))
+    p.check("rows without a unit", 0, sum(1 for r in p.rows if not r["unit_key"]))
+    p.notes.append("reason codes only; the report carries no free-text comments")
+    return p
+DETECT2.append(("A186", r"Move Out Comments Report", parse_a186))
+
+def parse_a190(text):
+    p = Parsed("late_payments", "A190", "Late Payment"); B.header_dates(text, p)
+    m = re.search(r"Paid Thru Date Earlier Than (" + D12 + ")", text); p.as_of = pdate(m.group(1)) if m else p.as_of
+    p.period_start = p.period_end = None
+    bld = None; last = None; tot = None; nlate = None; pend = None
+    row_rx = re.compile(r"^(\S.*?)\s{2,}(" + D12 + r")\s+(?:(" + D12 + r")\s+)?(monthly|weekly|bi-?weekly|semi-?monthly|yearly|daily)\s+(\(?\$[\d,]+\.\d\d\)?)\s+(" + D12 + r")\s+(" + D12 + r")\s*(.*)$", re.I)
+    def names(rest):
+        rest = re.sub(r"(Cell|Work|Home|Fax|Other):\s*\S.*$", "", rest)
+        return rest.strip()
+    for pg in pages(text):
+        for ln in pg.split("\n"):
+            s = ln.rstrip()
+            if not s.strip() or re.search(r"Stone Creek Apartments|Late Payment Report|Page \d+ of|Paid Thru Date Earlier|Release 10|Phone: |Fax: |Slidell, LA 70458\s*$|^\s+400 Joseph Street\s*$|^\s+\d+/\d+/\d{4} \d\d:\d\d\s*$|^\s+End\s+Cancel|^Unit\s+Date", s): continue
+            m = re.search(r"Total Outstanding Balance\s+(\$[\d,]+\.\d\d)\s+(\d+) leases are late", s)
+            if m: tot = money(m.group(1)); nlate = int(m.group(2)); continue
+            m = row_rx.match(s)
+            if m:
+                u = m.group(1).strip(); start = None
+                mm = re.match(r"^\.\s*(\d{1,4})-(" + D12 + r")$", u)
+                if mm: uk = ukey(bld, mm.group(1)); start = pdate(mm.group(2))
+                else:
+                    mm = re.match(r"^(\d{3,4}) Jo\w+ Str\w*-(\d{1,4})-(" + D12 + r")$", u)
+                    if mm: bld = mm.group(1); uk = ukey(bld, mm.group(2)); start = pdate(mm.group(3))
+                    else:
+                        mm = re.match(r"^Building 10-(\d{4}) Joseph", u)
+                        if mm: bld = "1000"; uk = ukey("1000", mm.group(1)); pend = True
+                        else:
+                            mm = re.match(r"^(" + OTHER_RX[1:-1] + r")-(" + D12 + r")$", u, re.I)
+                            uk = OTHER_PROPS.get(mm.group(1).lower()) if mm else None; start = pdate(mm.group(2)) if mm else None
+                rest = m.group(8); ph = re.findall(r"(?:Cell|Work|Home|Fax|Other):", rest)
+                nm = names(rest)
+                last = {"unit_key": uk, "unit_text": u, "lease_start": start, "lease_end": pdate(m.group(2)), "cancel_date": pdate(m.group(3)) if m.group(3) else None,
+                        "type": m.group(4).lower(), "balance": money(m.group(5)), "last_payment": pdate(m.group(6)), "paid_thru": pdate(m.group(7)),
+                        "tenants": [nm] if nm else [], "comment": None}
+                p.rows.append(last); continue
+            if pend and last:
+                mm = re.match(r"^(\d{3})-(" + D12 + r")\s*$", s.strip())
+                if mm: last["lease_start"] = pdate(mm.group(2)); pend = None; continue
+            mm = re.match(r"^\.\s*(\d{1,4})-(" + D12 + r")", s.strip())
+            if mm and last is not None:
+                p.notes.append("unparsed unit line: " + s.strip()[:40]); continue
+            if last is not None and s.startswith(" "):
+                nm = names(s)
+                if nm: last["tenants"].append(nm)
+                continue
+            p.notes.append("unparsed: " + s.strip()[:60])
+    for r in p.rows:
+        r["resident"] = r["tenants"][0] if r["tenants"] else None
+        r["tenant_count"] = len(r["tenants"])
+        r["days_behind"] = (p.as_of - r["paid_thru"]).days if p.as_of and r["paid_thru"] else None
+    bal = round(sum(r["balance"] or 0 for r in p.rows), 2)
+    p.parsed = {"rows": len(p.rows), "total_balance": bal, "zero_balance": sum(1 for r in p.rows if not r["balance"])}
+    if tot is not None: p.printed["total_balance"] = tot; p.check("total outstanding balance", tot, bal)
+    if nlate is not None: p.printed["leases_late"] = nlate; p.check("leases late", nlate, len(p.rows))
+    p.check("rows without a unit", 0, sum(1 for r in p.rows if not r["unit_key"]))
+    p.check("rows without a lease start", 0, sum(1 for r in p.rows if not r["lease_start"]))
+    p.notes.append("phones on the report are not stored")
+    return p
+DETECT2.append(("A190", r"Late Payment Report", parse_a190))
+
