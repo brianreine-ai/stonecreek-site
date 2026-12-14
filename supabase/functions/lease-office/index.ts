@@ -49,7 +49,7 @@ Deno.serve(async (req) => {
   if (authErr || !who?.user) return out(req, { error: "Sign in again." }, 401);
   const uid = who.user.id;
   const { data: role } = await db.from("staff_roles").select("role, display_name").eq("user_id", uid).maybeSingle();
-  if (!role || !["admin", "manager"].includes(role.role)) return out(req, { error: "Only the office manager and admins can write leases." }, 403);
+  if (!role || !["admin", "manager", "staff_owner_view"].includes(role.role)) return out(req, { error: "Only the office manager and admins can write leases." }, 403);
   // deno-lint-ignore no-explicit-any
   let b: any;
   try { b = await req.json(); } catch { return out(req, { error: "Bad request" }, 400); }

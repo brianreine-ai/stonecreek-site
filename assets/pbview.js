@@ -563,7 +563,7 @@
   var cfg = PAGES[PAGE];
   SC.gate(cfg.owner ? ["admin"] : ["admin", "manager", "finance"]).then(function (me) {
     if (!me) return;
-    var go = cfg.owner ? SC.sb.rpc("is_owner").then(function (r) { return r && r.data === true; }) : Promise.resolve(true);
+    var go = cfg.owner ? SC.sb.rpc("can_view_owner").then(function (r) { return r && r.data === true; }) : Promise.resolve(true);
     go.then(function (ok) {
       if (!ok) { SC.$("app").hidden = true; SC.$("nostaff").hidden = false; var w = SC.$("nostaff").querySelector(".box"); if (w) w.textContent = "This page is for the owner only."; return; }
       var bar = $("pbtabs");
@@ -573,6 +573,8 @@
       });
       $("q").addEventListener("input", function () { state.q = $("q").value; draw(); });
       $("csv").addEventListener("click", csv);
+      // Owner books: staff_owner_view can read but not export.
+      if (cfg.owner) SC.sb.rpc("is_owner").then(function (o) { if (!(o && o.data === true)) $("csv").hidden = true; });
       $("refresh").addEventListener("click", function () { latestCache = {}; openTab(state.tab); });
       var want = location.hash.slice(1), first = cfg.tabs.filter(function (t) { return t.id === want; })[0] || cfg.tabs[0];
       openTab(first);
