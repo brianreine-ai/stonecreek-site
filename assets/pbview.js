@@ -401,6 +401,33 @@
         load: fromAny(["collections_activity"], [UNIT, C("resident", "Tenant"), C("data.account_type", "Type"), C("data.prior_due", "Owed at start", "money"), C("data.rent_charges", "Rent charged", "money"), C("data.other_charges", "Other charges", "money"),
           C("data.payments", "Payments", "money"), C("data.other_credits", "Other credits", "money"), C("data.balance_due", "Owed now", "money"), C("data.prepaid", "Prepaid", "money"), C("data.sd_ending", "Deposits held", "money")]),
         kpis: function (res) { kpis([["Rent charged", SC.money(sum(res.rows, "data.rent_charges"))], ["Payments", SC.money(sum(res.rows, "data.payments"))], ["Owed now", SC.money(sum(res.rows, "data.balance_due"))], ["Prepaid", SC.money(sum(res.rows, "data.prepaid"))], ["Deposits held", SC.money(sum(res.rows, "data.sd_ending"))]]); } },
+      { id: "plcharge", label: "P&L by charge (A175)", note: "Owner only. PropertyBoss Community P&L (Detail): payments applied to each kind of charge, 1/1/2025 to 12/13/2026. Printed totals are checked against the lines.", empty: "Needs the PropertyBoss Community P&L Detail (A175) export.",
+        load: function () {
+          return SC.sb.from("pb_reports").select("id,code,kind,title,file_name,as_of,period_start,period_end,audience,status,row_count,checks,parsed,printed").eq("kind", "pl_detail").eq("status", "parsed").order("as_of", { ascending: false }).limit(1).then(function (r) {
+            if (r.error) throw r.error; var rep = (r.data || [])[0]; var cols = [C("data.charge", "Charge"), C("data.pl", "Profit / loss", "money"), C("data.printed", "Printed total", "money")];
+            if (!rep) return { rows: [], cols: cols, rep: null };
+            var by = (rep.parsed && rep.parsed.by_charge) || {}, pr = (rep.printed && rep.printed.by_charge) || {};
+            return { rows: Object.keys(by).sort(function (a, b) { return by[b] - by[a]; }).map(function (k) { return { data: { charge: k, pl: by[k], printed: pr[k] } }; }), cols: cols, rep: rep };
+          });
+        },
+        kpis: function (res) { kpis([["Charges", String(res.rows.length)], ["Report total", SC.money(sum(res.rows, "data.pl"))], ["Rent", SC.money((res.rows.filter(function (r) { return r.data.charge === "Rent Due"; })[0] || { data: { pl: 0 } }).data.pl)]]); } },
+      { id: "plmonth", label: "P&L by month (A175)", note: "Owner only. A175 lines added up by the month the payment was dated.", empty: "Needs the PropertyBoss Community P&L Detail (A175) export.",
+        load: function () {
+          return fromAny(["pl_detail"], [])().then(function (res) {
+            var m = {}; res.rows.forEach(function (r) { var k = String(r.data.payment_date || "").slice(0, 7); var o = m[k] = m[k] || { month: k, rent: 0, other: 0, total: 0, lines: 0 }; var v = Number(r.data.pl) || 0; if (r.data.charge === "Rent Due") o.rent += v; else o.other += v; o.total += v; o.lines++; });
+            return { rows: Object.keys(m).sort().reverse().map(function (k) { return { data: m[k] }; }), rep: res.rep,
+                     cols: [C("data.month", "Month"), C("data.rent", "Rent", "money"), C("data.other", "Other charges", "money"), C("data.total", "Total", "money"), C("data.lines", "Lines", "num")] };
+          });
+        },
+        kpis: function (res) { kpis([["Months", String(res.rows.length)], ["Total", SC.money(sum(res.rows, "data.total"))]]); } },
+      { id: "pldetail", label: "P&L detail (A175)", note: "Owner only. Every A175 line (about 15,500); slow on a phone.", empty: "Needs the PropertyBoss Community P&L Detail (A175) export.",
+        load: fromAny(["pl_detail"], [C("data.charge_date", "Charge date", "date"), C("data.charge", "Charge"), C("data.charge_amount", "Charge amt", "money"), C("data.payment_date", "Paid", "date"), C("data.payment", "Payment"), C("data.applied", "Applied", "money"), C("data.pl", "Profit / loss", "money"), C("data.account", "Account", "wrap")]),
+        kpis: function (res) { kpis([["Lines", String(res.rows.length)], ["Total", SC.money(sum(res.rows, "data.pl"))]]); } },
+      { id: "revenue", label: "Revenue by unit (A166)", note: "Owner only. PropertyBoss Community Revenue: monthly rent per unit (market rent for vacant units).", empty: "Needs the PropertyBoss Community Revenue (A166) export.",
+        load: fromAny(["community_revenue"], [UNIT, C("data.resident", "Primary"), C("data.amount", "Amount", "money"), C("data.total", "Total", "money"), C("data.ends", "Status")]),
+        kpis: function (res) { var v = res.rows.filter(function (r) { return r.data.vacant; }); kpis([["Units", String(res.rows.length)], ["Total", SC.money(sum(res.rows, "data.total"))], ["Occupied", SC.money(sum(res.rows, "data.total") - sum(v, "data.total"))], ["Vacant", SC.money(sum(v, "data.total"))]]); } },
+      { id: "ie12", label: "Income/expense 12 months (A165)", note: "Owner only.", empty: "PropertyBoss printed the Income/Expense 12 Month report (A165) on 12/13/2026 with headings only: no income or expense lines.",
+        load: fromAny(["income_expense_12mo"], [C("data.line", "Line")]) },
       { id: "consol", label: "Activity check (A590)", note: "Owner only. PropertyBoss compares its own reports against each other. A difference other than $0.00 means two of its reports disagree.", empty: "Needs the PropertyBoss Activity Consolidation (A590) export.",
         load: fromAllReports("activity_consolidation", [C("data.period", "Period"), C("data.name", "Measure", "wrap"), C("data.a530_value", "Collections report", "money"), C("data.comparative_name", "Compared with", "wrap"), C("data.comparative_value", "Value", "money"), C("data.difference", "Difference", "money")],
           function (x, rep) { var d = Object.assign({}, x.data); d.period = rep.period_start === rep.period_end ? SC.day(rep.period_start) : SC.day(rep.period_start) + " to " + SC.day(rep.period_end); return Object.assign({}, x, { data: d }); }),
