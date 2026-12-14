@@ -9,7 +9,7 @@
 //   delete  { id }               delete a draft that was never sent
 //   audit   { id }               audit trail rows
 // Never sends to a real resident: email delivery is refused unless the address is breine+...@mail.grokbot.com or @example.com.
-import { admin, looksSensitive } from "../_shared/common.ts";
+import { admin, isPreviewRequest, looksSensitive } from "../_shared/common.ts";
 import { buildLeasePdf, sha256Hex } from "../_shared/leaseform.ts";
 
 const ORIGINS = ["https://www.stonecreekapartmentsslidell.com", "https://stonecreekapartmentsslidell.com", "https://brianreine-ai.github.io"];
@@ -28,7 +28,7 @@ const ip = (req: Request) => (req.headers.get("x-forwarded-for") ?? "").split(",
 const ua = (req: Request) => (req.headers.get("user-agent") ?? "").slice(0, 300) || null;
 const num = (v: unknown, dflt: number, max = 100000) => { if (v === undefined || v === null || v === "") return dflt; const n = Number(v); return Number.isFinite(n) && n >= 0 && n <= max ? Math.round(n * 100) / 100 : NaN; };
 
-import { logEvent, rebuildSigned, upload } from "../_shared/leasebuild.ts";
+import { logEvent, rebuildSigned, upload, REVIEW_MARK } from "../_shared/leasebuild.ts";
 async function sendMail(to: string, subject: string, text: string, html: string) {
   const user = Deno.env.get("ALERT_SMTP_USER"), pass = Deno.env.get("ALERT_SMTP_PASS");
   if (!user || !pass) throw new Error("mail sender not set up");
@@ -112,12 +112,14 @@ Deno.serve(async (req) => {
       if (error) { console.error("draft insert", error.message); return out(req, { error: "Could not save the draft." }, 500); }
       row = data;
     }
-    const bytes = await buildLeasePdf(row, { test: row.is_test, docId: row.id });
+    // Preview site only (Dec 14, 2026 lease review): drafts saved from the preview get the revised wording. Live keeps the office form.
+    const review = isPreviewRequest(req);
+    const bytes = await buildLeasePdf(row, { test: row.is_test, docId: row.id, review });
     const path = `written-leases/${row.id}/draft.pdf`;
     await upload(db, path, bytes);
     const document_sha256 = await sha256Hex(bytes);
     await db.from("lease_drafts").update({ draft_pdf_path: path, document_sha256 }).eq("id", row.id);
-    await logEvent(db, row.id, id ? "draft_edited" : "draft_created", uid, req, `${row.unit_label} - ${row.signer_name}`);
+    await logEvent(db, row.id, id ? "draft_edited" : "draft_created", uid, req, `${review ? REVIEW_MARK + " " : ""}${row.unit_label} - ${row.signer_name}`);
     return out(req, { ok: true, id: row.id, is_test: row.is_test });
   }
 

@@ -76,7 +76,10 @@
     var fee = n(r.fee_amount), ru = state.rule;
     if (ru) {
       var sysDay = (ru.rent_due_day || 1) + (ru.grace_days || 0) + 1;
-      box.appendChild(note("warn", "Late fee mismatch (nothing changed): the leases say the $" + fee.toFixed(0) + " late fee is charged on the 4th. The system setting has " + (ru.grace_days || 0) + " grace days (a placeholder until the office confirms), so it starts on day " + sysDay + ". The lease wording is: rent paid after the third day of the month gets the late charge. The Late fee day box shows either one. Changing the setting waits for the owner's OK."));
+      // Preview only (Dec 14, 2026): Brian kept the 5-day grace, and the revised lease charges the late fee beginning on the 6th.
+      // The saved rule is not changed (live keeps its figures); on this page "System setting" asks for the fee on day 6.
+      var prevDay = (ru.rent_due_day || 1) + (ru.grace_days || 0);
+      box.appendChild(note(prevDay === 6 ? "hint" : "warn", "Late fee (preview): the revised lease charges the $" + fee.toFixed(0) + " late fee beginning on the 6th day of the month, after the " + (ru.grace_days || 0) + "-day grace period Brian kept. This page counts the fee from day " + prevDay + " with that grace. The saved setting is unchanged" + (sysDay !== prevDay ? " (the old calculation added one extra day and started on day " + sysDay + ")" : "") + "."));
     }
     if (state.rows.length && state.rows[0].basis !== "ledger") box.appendChild(note("hint", "Paid and late fees are estimated from each unit's PropertyBoss balance (rent roll, " + S.day(r.balance_as_of) + "). Exact paid dates and fees already charged load from the PropertyBoss ledger and receipts reports."));
     if (sel !== curm && r.basis !== "ledger") box.appendChild(note("warn", "This month has no ledger data yet, so the figures are today's balances and are not accurate for a past month."));
@@ -135,7 +138,7 @@
   }
   function load() {
     $("msg").textContent = "Loading...";
-    sb.rpc("rent_collection", { p_property: $("fprop").value, p_month: $("fmonth").value, p_fee_mode: $("ffee").value, p_lease_fee_day: 4 }).then(function (r) {
+    sb.rpc("rent_collection", { p_property: $("fprop").value, p_month: $("fmonth").value, p_fee_mode: $("ffee").value === "system" ? "lease" : $("ffee").value, p_lease_fee_day: 6 }).then(function (r) {
       if (r.error) { $("msg").textContent = "Could not load rent collection. Try Refresh, or sign in again."; return; }
       state.rows = r.data || [];
       sb.from("late_fee_rules").select("rent_due_day,grace_days,amount").eq("property_id", $("fprop").value).maybeSingle().then(function (x) {
