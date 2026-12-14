@@ -9,6 +9,7 @@ Accounting reports are audience 'owner' (Brian only); unknown reports default to
 import csv, datetime as dt, hashlib, json, os, re, subprocess, uuid
 
 import pb_pdf, pb_pdf2
+import pb_pdf3  # noqa: F401  batches 15/16 parsers (registers into pb_pdf2.DETECT2)
 
 SC = "stone-creek"
 OTHER_CODES = {"Sugarmill": "sugarmill", "606 Cold Water Creek": "606-cold-water-creek", "Frank Pichon": "frank-pichon", "Sawmill Rd": "sawmill-rd"}
@@ -24,7 +25,9 @@ OWNER_KINDS_NEW = {"deposit_transactions", "collections_activity", "activity_con
                    # batch 11: owner financials (P&L summary, PM P/L statement, P&L by property)
                    "pl_summary", "pl_by_property",
                    # batch 14 (Dec 14): owner-only copies loaded with --owner-copy
-                   "rent_roll_owner", "receipts_by_charge_owner"}
+                   "rent_roll_owner", "receipts_by_charge_owner",
+                   # batches 15/16 (Dec 14): accounting / GL / collections recap, and birthday lists (full birth dates + addresses)
+                   "subsidy_activity", "collections_recap", "recap_journal", "check_register", "gl_detail", "birthdays"}
 OWNER_KINDS = OWNER_KINDS_NEW | {"gl", "trial_balance", "bills", "vendors", "checks", "bank_deposits", "income_statement", "budget", "balance_sheet",
                "cash_flow", "owner_statement", "journal", "unknown"}
 TRANSACTIONAL = {"ledger", "receipts", "gl", "journal", "checks", "bank_deposits", "bills", "deposit_batches", "moves", "notices"}
@@ -64,7 +67,7 @@ def audience(kind):
     return "owner" if kind in OWNER_KINDS or (kind or "").endswith("_owner") else "staff"
 
 # raw text of these is never stored: it carries comments, employers, birthdays, license and partial SSN fields (the parsed rows keep names, units and amounts only)
-NO_RAW_LINES = {"A490", "A491", "A492", "A111"}
+NO_RAW_LINES = {"A490", "A491", "A492", "A111", "P110"}   # P110 (batch 15): prospect addresses/phones/emails
 CODE_FROM_NAME = re.compile(r"^([A-Z]\d{3})_")
 
 # ---------- masking (mirrors public.looks_sensitive plus phones and emails) ----------
@@ -176,19 +179,24 @@ def analyse(path, hint=None, prop=SC):
     m = re.search(r"\b([ABCW]\d{3})\b", head); R.code = (cn.group(1) if cn else None) or (hint.get("code") or None) or (m.group(1) if m else None)
     R.title = next((l.strip() for l in text.split("\n")[:12] if re.search(r"Report|Listing|Roll|Summary|Occupancy|Ledger|Register|Statement|Balance|Budget|Aging|Receivable|Payable", l)), None)
     if R.title and re.match(r"Late Payment Report\s{2,}A190\s*$", R.title): R.title = "Late Payment Report"   # batch 12: keep older titles unchanged
+    if R.title and R.code in TITLE_FIRST_CELL: R.title = re.split(r"\s{2,}", R.title)[0]   # batches 15/16: drop "Page 1 of 1" / code from the title
+    if not R.title and R.code in TITLE_FIRST_CELL: R.title = hint.get("title") or None
     code, fn = pb_pdf.detect_pdf(text, R.code)
     if code: R.code = code
     k = KIND_BY_CODE.get(R.code) if fn else None
     if not k: k = kind_from_text(" ".join(x for x in (hint.get("title"), R.title, R.file_name.replace("-", " ").replace("_", " ")) if x))
     R.kind = k or "unknown"
+    if R.code == "A496": R.kind = "birthdays"; R.notes.append("birthday list with full birth dates and addresses: owner-only, kept as a file/text only")
+    if R.code in ("O270", "O273"): R.kind = "owner_statement"; R.notes.append("headings only (no owners set up in PropertyBoss): kept as a file/text only, not shown as data")
     # parse
     if fn:
         try:
             p = pb_pdf2.call_parser(fn, text, path); R.parser = fn.__module__ + "." + fn.__name__; R.status = "parsed"
-            if fn.__module__ == "pb_pdf2" and p.kind: R.kind = p.kind
+            if fn.__module__ in ("pb_pdf2", "pb_pdf3") and p.kind: R.kind = p.kind
             if R.code == "A410" and re.search(r"future", R.file_name + " " + (hint.get("title") or ""), re.I): R.kind = "rent_roll_future"
             if R.code == "A530": R.kind = "collections_activity"
             R.as_of = p.as_of; R.period_start = p.period_start; R.period_end = p.period_end
+            if not R.title and R.code in TITLE_FIRST_CELL: R.title = p.title
             R.printed_on = getattr(p, "printed_on", None)
             R.printed = p.printed; R.parsed = p.parsed; R.checks = [list(c) for c in p.checks]; R.notes += p.notes
             rows = p.rows
@@ -361,6 +369,8 @@ def cross_checks(reps):
         if a412: tie(a412, "balance = %s balance", a410, a412.parsed.get("balance"), a410.parsed.get("balance")); tie(a412, "market rent = %s market rent", a410, a412.parsed.get("market_rent"), a410.parsed.get("market_rent"))
         if a411: tie(a411, "market rent = %s market rent", a410, a411.parsed.get("market_rent"), a410.parsed.get("market_rent")); tie(a411, "lease rent = %s lease rent", a410, a411.parsed.get("lease_rent"), a410.parsed.get("lease_rent"))
 
+RAW_DEDUPE = {"A496", "O270", "O273"}
+TITLE_FIRST_CELL = {"A440", "A535", "A540", "A541", "A576", "L311", "L380", "L390", "P110", "P120", "P130", "A155", "A165", "A496", "O270", "O273"}
 BLANK_PRINT_CODES = {"B310", "B311", "B320"}   # deposit-family reports that B310 detail can contradict (B312 ProPay is separate)
 def blank_prints(reps):
     """A header-only print for a period in which a loaded B310 shows deposits is an incomplete print: keep the file, do not let it become 'latest'."""
@@ -415,6 +425,9 @@ def run(target, out_dir, check, prop=SC, index=None, owner_copy=False):
     for R in reps:
         if R.sha in seen: continue
         sig = hsh(R.code, R.kind, R.as_of, json.dumps(R.parsed, sort_keys=True, default=str), json.dumps(sorted(json.dumps(r["data"], sort_keys=True, default=str) for r in R.rows))) if R.rows else (hsh(R.code, R.kind, R.as_of, "empty", json.dumps(R.parsed, sort_keys=True, default=str), json.dumps(getattr(R, "checks", None), sort_keys=True, default=str)) if R.status == "parsed" and R.code in ("A241", "A260", "A421") else None)   # batch 13: identical empty prints
+        if not sig and R.status == "raw" and R.code in RAW_DEDUPE:   # batches 15/16: identical text-only prints (print time / list title aside)
+            body = [t for _, _, t in R.lines if not re.search(r"\d{1,2}/\d{1,2}/\d{4} \d{1,2}:\d{2}|Birthday List", t)]
+            sig = hsh(R.code, R.kind, "rawtext", R.file_name.split("_")[1] if R.code != "A496" else "", json.dumps(body))
         if sig and sig in sig_seen:
             for sm in summary:
                 if sm["sha256"] == R.sha: sm["duplicate_of"] = sig_seen[sig]
