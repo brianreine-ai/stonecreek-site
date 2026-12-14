@@ -1368,3 +1368,75 @@ def parse_a136(text):
     p.check("unit headings = unit detail lines", len(re.findall(r"^\S.*Street-\d+\s*$", text, re.M)), len(p.rows))
     return p
 DETECT2.append(("A136", r"Property Vacancy Summary Report", parse_a136))
+
+
+# ================================================================ batch 10 (OWNER-ONLY financials): A165 Income/Expense 12 Month, A166 Community Revenue, A175 Community P&L Detail
+def parse_a165(text):
+    p = Parsed("income_expense_12mo", "A165", "Community Income/Expense 12 Month"); B.header_dates(text, p)
+    body = [l for l in text.split("\n") if l.strip() and not re.search(r"A165|Income/Expense 12 Month|Stone Creek Apartments|400 Joseph|Slidell|Phone|Fax|Release|Page \d|Property: |^\s*\d{1,2}/\d{1,2}/\d{4} \d{1,2}:\d{2}\s*$", l)]
+    p.parsed = {"rows": len(body)}
+    p.check("report is empty (PropertyBoss printed headings only)", 0, len(body))
+    p.notes.append("empty report: PropertyBoss printed the heading (Property: 00 Stone Creek Apartments) with no income or expense lines")
+    return p
+DETECT2.append(("A165", r"Income/Expense 12 Month Report", parse_a165))
+
+def parse_a166(text):
+    p = Parsed("community_revenue", "A166", "Community Revenue"); B.header_dates(text, p)
+    bld = None; tot = None; listed = None; sec = None
+    rx = re.compile(r"^(\S.*?)\s{2,}(" + M9 + r")\s+(?:([\d.]+%)\s+)?(?:(" + M9 + r")\s+)?(" + M9 + r")(?:\s+(Vacant|" + D9 + r"))?(?:\s{2,}(\S.*?))?\s*$")
+    for ln in text.split("\n"):
+        if re.match(r"^Properties rented by", ln): sec = ln.strip(); continue
+        m = re.match(r"^\s*(\d+) properties listed\.\s+Totals\s+(" + M9 + r")\s+(" + M9 + r")", ln)
+        if m: listed = int(m.group(1)); tot = (money(m.group(2)), money(m.group(3))); continue
+        m = rx.match(ln)
+        if not m or re.match(r"^(Property|Management)", ln): continue
+        ut = m.group(1).strip()
+        mm = re.match(r"^\.\s+(\d{1,4})\b", ut)
+        if mm and bld: uk = ukey(bld, mm.group(1))
+        else:
+            mb = re.match(r"^Building (\d+)-(\d{3,4})", ut)
+            if mb: bld = mb.group(1); uk = ukey(bld, mb.group(2))
+            else: bld, uk = _unit9(re.sub(r"(\D)-(\d)", r"\1 - \2", ut), bld)
+        p.rows.append({"unit_text": ut, "unit_key": uk, "section": sec, "amount": money(m.group(2)), "percent": m.group(3), "fixed": money(m.group(4)) if m.group(4) else None,
+                       "total": money(m.group(5)), "ends": m.group(6), "vacant": m.group(6) == "Vacant", "resident": m.group(7)})
+    p.parsed = {"rows": len(p.rows), "amount": round(sum(r["amount"] for r in p.rows), 2), "total": round(sum(r["total"] for r in p.rows), 2),
+                "occupied_total": round(sum(r["total"] for r in p.rows if not r["vacant"]), 2), "vacant_total": round(sum(r["total"] for r in p.rows if r["vacant"]), 2),
+                "vacant_units": sum(1 for r in p.rows if r["vacant"])}
+    if listed is not None:
+        p.printed = {"properties": listed, "amount": tot[0], "total": tot[1]}
+        p.check("properties listed", listed, len(p.rows)); p.check("total amount", tot[0], p.parsed["amount"]); p.check("total", tot[1], p.parsed["total"])
+    return p
+DETECT2.append(("A166", r"Community Revenue Report", parse_a166))
+
+def parse_a175(text):
+    p = Parsed("pl_detail", "A175", "Community P&L (Detail)"); B.header_dates(text, p)
+    rx = re.compile(r"^\s*(" + D9 + r")\s+(.+?)\s+(" + M9 + r")\s+(" + D9 + r")\s+(.+?)\s+(" + M9 + r")\s+(" + M9 + r")\s+(" + M9 + r")\s+(\S.*)$")
+    printed = {}; report_total = None
+    for ln in text.split("\n"):
+        m = re.match(r"^\s*Total for (.+?)\s{2,}(" + M9 + r")\s*$", ln)
+        if m: printed[m.group(1).strip()] = money(m.group(2)); continue
+        m = re.match(r"^\s*Report Total\s+(" + M9 + r")\s*$", ln)
+        if m: report_total = money(m.group(1)); continue
+        m = rx.match(ln)
+        if not m: continue
+        acct = m.group(9).strip()
+        rec = {"charge_date": pdate(m.group(1)), "charge": m.group(2).strip(), "charge_amount": money(m.group(3)), "payment_date": pdate(m.group(4)),
+               "payment": m.group(5).strip(), "payment_amount": money(m.group(6)), "applied": money(m.group(7)), "pl": money(m.group(8)), "account": acct, "unit_key": None}
+        am = re.match(r"^(Lease|Prospect):\s*(.*)$", acct)
+        rec["account_type"] = am.group(1) if am else None
+        if am and am.group(1) == "Lease":
+            parts = [x.strip() for x in re.split(r"\s+-\s+", am.group(2))]
+            if len(parts) >= 3: _, uk = _unit9(parts[0] + " - " + parts[1], None); rec["unit_key"] = uk; rec["resident"] = " - ".join(parts[2:])
+            elif len(parts) == 2: rec["unit_key"] = parts[0]; rec["resident"] = parts[1]
+        elif am: rec["resident"] = am.group(2)
+        p.rows.append(rec)
+    by = {}
+    for r in p.rows: by[r["charge"]] = round(by.get(r["charge"], 0) + r["pl"], 2)
+    p.parsed = {"rows": len(p.rows), "pl_total": round(sum(r["pl"] for r in p.rows), 2), "by_charge": by}
+    p.printed = {"by_charge": printed, "report_total": report_total}
+    for k, v in printed.items(): p.check("total for %s" % k, v, by.get(k, 0))
+    p.check("charge names with rows = charge totals printed", len(printed), len(by))
+    if report_total is not None: p.check("report total", report_total, p.parsed["pl_total"])
+    p.check("|profit/loss| = applied on every line", 0, sum(1 for r in p.rows if abs(abs(r["pl"]) - abs(r["applied"])) > 0.011))
+    return p
+DETECT2.append(("A175", r"Community PL \(Detail\)|Community P&L", parse_a175))

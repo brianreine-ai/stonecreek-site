@@ -18,7 +18,9 @@ KIND_BY_CODE = {"A410": "rent_roll", "A411": "rent_roll_recurring", "A158": "lea
 # Dec 13 batch: owner-only because they are accounting / money-movement history (staff see balances through the aging and rent-roll reports)
 OWNER_KINDS_NEW = {"deposit_transactions", "collections_activity", "activity_consolidation", "autopost_log", "deposit_activity",
                    # batches 2-6: bank-side money movement (EFT drafts, deposit batches and processor deposit summaries) stays owner-only until Brian decides
-                   "eft_drafts", "deposit_summary", "deposit_summary_paylease", "deposit_summary_propay"}
+                   "eft_drafts", "deposit_summary", "deposit_summary_paylease", "deposit_summary_propay",
+                   # batch 10: owner financials (income/expense, revenue, P&L)
+                   "income_expense_12mo", "community_revenue", "pl_detail"}
 OWNER_KINDS = OWNER_KINDS_NEW | {"gl", "trial_balance", "bills", "vendors", "checks", "bank_deposits", "income_statement", "budget", "balance_sheet",
                "cash_flow", "owner_statement", "journal", "unknown"}
 TRANSACTIONAL = {"ledger", "receipts", "gl", "journal", "checks", "bank_deposits", "bills", "deposit_batches", "moves", "notices"}
