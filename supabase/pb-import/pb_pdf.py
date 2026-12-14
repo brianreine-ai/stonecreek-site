@@ -117,7 +117,7 @@ class Parsed:
 def header_dates(text, p):
     m = re.search(r"As of (" + DATE + ")", text[:4000])
     if m: p.as_of = pdate(m.group(1))
-    m = re.search(r"(" + DATE + r")\s*(?:-|through|and)\s*(" + DATE + ")", text[:4000])
+    m = re.search(r"(" + DATE + r")\s*(?:-|through|thru|to|and)\s*(" + DATE + ")", text[:4000])
     if m: p.period_start, p.period_end = pdate(m.group(1)), pdate(m.group(2))
     if not p.as_of:
         m = re.search(r"\b(" + DATE + r")\s+\d{1,2}:\d{2}", text[:4000])   # print date
