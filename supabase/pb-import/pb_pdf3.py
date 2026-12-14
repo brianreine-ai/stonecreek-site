@@ -500,3 +500,86 @@ for e in [("A440", r"Repeating Charges", parse_a440), ("A576", r"Open Charges De
           ("A165", r"Income/Expense 12 Month Report", parse_a165), ("A535", r"Subsidy Activity Report", parse_a535), ("A540", r"Collections Recap Report", parse_a540),
           ("A541", r"Recap Journal Entries", parse_a541), ("L311", r"Balance Sheet", parse_l311), ("L380", r"Check Register", parse_l380), ("L390", r"General Ledger Report", parse_l390)]:
     pb_pdf2.DETECT2.insert(0, e)
+
+
+# ================================================================ batch 17 (Dec 14): L304 income statement 2026, E101 EFT reconciliation (both OWNER-ONLY)
+def parse_l304(text):
+    p = Parsed("income_statement_pb", "L304", "Income Statement for Year by Transaction and Property"); hdr(text, p, True)
+    V = r"(?:-|\(?-?\$[\d,]+\.\d\d\)?)"
+    rowrx = re.compile(r"^\s+(\S.*?)\s{2,}((?:" + V + r"\s+){11}" + V + r")\s*$")
+    valrx = re.compile(r"^\s*((?:" + V + r"\s+){11}" + V + r")\s*$")
+    cols = None; section = None; group = None; pending_total = None; totals = {}; ncand = 0
+    for ln in text.split("\n"):
+        s = ln.strip()
+        if not s or re.search(r"Stone Creek Apartments|Income Statement for Year|^400 Joseph Street$|^Slidell|Page \d+ of|Operations Accrual|^Phone|^Fax|Release 10|^\d+/\d+/\d{4} \d", s): continue
+        if re.match(r"^Jan \d{4}", s): cols = re.findall(r"[A-Z][a-z]{2} \d{4}", s); continue
+        vm = valrx.match(ln)
+        if vm:
+            vals = [m0(x) for x in vm.group(1).split()]
+            if pending_total: totals[pending_total] = vals; pending_total = None
+            continue
+        if s.startswith("Total "): pending_total = s; continue
+        rm = rowrx.match(ln)
+        if rm and group:
+            ncand += 1
+            vals = [m0(x) for x in rm.group(2).split()]
+            b = rm.group(1).strip()
+            p.rows.append({"section": section, "transaction": group, "building": b, "unit_key": None, "values": dict(zip(cols or [], vals)), "total": r2(sum(vals)), "amount": r2(sum(vals))})
+            continue
+        if s in ("Ordinary Income/Expense",): continue
+        if s in ("Income", "Expenses"): section = s; group = None; continue
+        if not re.search(r"\$", s): group = s
+    def colsum(sec):
+        return [r2(sum(r["values"].get(c, 0) for r in p.rows if r["section"] == sec)) for c in (cols or [])]
+    inc, exp = colsum("Income"), colsum("Expenses")
+    p.parsed = {"rows": len(p.rows), "columns": cols, "income_by_month": inc, "expenses_by_month": exp, "income_2026": r2(sum(inc)), "expenses_2026": r2(sum(exp)),
+                "net_2026": r2(sum(inc) - sum(exp)), "by_transaction": {}}
+    for r in p.rows: p.parsed["by_transaction"][r["transaction"]] = r2(p.parsed["by_transaction"].get(r["transaction"], 0) + r["total"])
+    p.printed = {k: v for k, v in totals.items()}
+    def cmp(name, a, b):
+        if a is not None and b is not None: p.check(name, 0, sum(1 for x, y in zip(a, b) if abs(x - y) > 0.011) + abs(len(a) - len(b)))
+    cmp("Total Income = income lines (12 months)", totals.get("Total Income"), inc)
+    cmp("Total Expenses = expense lines (12 months)", totals.get("Total Expenses"), exp)
+    if totals.get("Total Net Income"):
+        cmp("Total Net Income = income - expenses (12 months)", totals.get("Total Net Income"), [r2(a - b) for a, b in zip(inc, exp)])
+        p.parsed["net_printed_2026"] = r2(sum(totals["Total Net Income"]))
+    p.notes.append("'Expenses' here are rent discounts and concessions (senior, military, employee, renewal, rental specials); PropertyBoss has no operating expenses, so this is not a true P&L")
+    return p
+
+def parse_e101(text):
+    p = Parsed("eft_reconciliation", "E101", "EFT Reconciliation"); hdr(text, p)
+    p.as_of = p.period_end or p.as_of
+    rx = re.compile(r"^\s*(PB-\S+)?\s+(" + D + r")(?:\s+(" + D + r"))?(?:\s+(" + D + r"))?\s+(.+?)\s+(checking|savings|visa|mastercard|discover|amex|\S+)\s+(" + M + r")\s+(.*?)\s*$", re.I)
+    sec = None; secdate = None; secs = []; cur = []; report = None
+    for ln in text.split("\n"):
+        m = re.match(r"^(Approved|Declined|Cancelled|Not Sent|Pending|Returned|[A-Z][a-z]+(?: [A-Za-z]+)?) - (" + D + r")\s*$", ln)
+        if m: sec, secdate = m.group(1), pdate(m.group(2)); continue
+        m = re.match(r"^\s+Report Total\s+(" + M + r")\s*$", ln)
+        if m: report = money(m.group(1)); continue
+        m = re.match(r"^\s+(" + M + r")\s*$", ln)
+        if m and sec: secs.append((sec, secdate, money(m.group(1)), cur)); cur = []; continue
+        m = rx.match(ln)
+        if m and sec:
+            rest = m.group(8)
+            mu = pb_pdf2.find_unit(rest)
+            acct = rest[mu[2]:].strip() if mu else None
+            payee = (rest[:mu[2]] if mu else rest).strip()
+            r = {"status": sec, "status_date": secdate, "deposit": m.group(1), "txn_date": pdate(m.group(2)), "date_sent": pdate(m.group(3)) if m.group(3) else None,
+                 "settlement_date": pdate(m.group(4)) if m.group(4) else None, "transaction": m.group(5).strip(), "pay_type": m.group(6), "amount": money(m.group(7)),
+                 "resident": payee or None, "account": acct, "unit_key": uk(acct) if acct else None}
+            p.rows.append(r); cur.append(r)
+    bad = sum(1 for _, _, t, rows in secs if abs(t - sum(x["amount"] for x in rows)) > 0.011)
+    p.check("status/date groups whose total matches their lines", len(secs), len(secs) - bad)
+    p.check("lines in a group", len(p.rows), sum(len(x[3]) for x in secs))
+    if report is not None: p.printed = {"report_total": report}; p.check("report total", report, r2(sum(r["amount"] for r in p.rows)))
+    by = {}
+    for r in p.rows:
+        b = by.setdefault(r["status"], {"count": 0, "amount": 0.0}); b["count"] += 1; b["amount"] = r2(b["amount"] + r["amount"])
+    p.parsed = {"rows": len(p.rows), "total": r2(sum(r["amount"] for r in p.rows)), "by_status": by, "groups": len(secs),
+                "date_range": [str(min(r["txn_date"] for r in p.rows)), str(max(r["txn_date"] for r in p.rows))] if p.rows else None}
+    p.notes.append("amounts are negative as PropertyBoss prints them (money drafted from tenants); no bank or card numbers are on the report")
+    return p
+
+for e in [("L304", r"Income Statement for Year", parse_l304), ("E101", r"EFT Reconciliation Report", parse_e101)]:
+    pb_pdf2.DETECT2.insert(0, e)
+
