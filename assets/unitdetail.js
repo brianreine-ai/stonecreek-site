@@ -50,20 +50,35 @@
         var ids = res.map(function (y) { return y.id; });
         Promise.all([
           ids.length ? sb.from("resident_contacts").select("resident_id,kind,label,value").in("resident_id", ids) : Promise.resolve({ data: [] }),
-          ids.length ? sb.from("tenant_invites").select("resident_id,email,status,expires_at,accepted_at,created_at").in("resident_id", ids).order("created_at", { ascending: false }) : Promise.resolve({ data: [] })
+          ids.length ? sb.from("tenant_invites").select("resident_id,email,status,expires_at,accepted_at,created_at").in("resident_id", ids).order("created_at", { ascending: false }) : Promise.resolve({ data: [] }),
+          sb.from("resident_emergency_contacts").select("name,relationship,phone,phone_label,alt_phone,alt_phone_label").eq("lease_id", r.lease_id).order("id")
         ]).then(function (z) {
-          var cons = z[0].data || [], invs = z[1].data || [], nodes = [];
+          var cons = z[0].data || [], invs = z[1].data || [], emer = (z[2] && !z[2].error && z[2].data) || [], nodes = [];
+          var LBL = { c: "Cell", h: "Home", w: "Work", cell: "Cell", home: "Home", work: "Work" };
+          var tel = function (v) { return "tel:" + String(v).replace(/[^0-9+]/g, ""); };
           res.forEach(function (y) {
             var d = el("div", "note"); d.appendChild(el("div", "meta", y.role === "primary" ? "Primary" : (y.role || "Resident")));
             d.appendChild(el("p", null, y.name));
             cons.filter(function (c) { return c.resident_id === y.id; }).forEach(function (c) {
-              var a = el("a", null, (c.label ? c.label + ": " : "") + c.value); a.href = (c.kind === "email" ? "mailto:" : "tel:") + (c.kind === "email" ? c.value : c.value.replace(/[^0-9+]/g, "")); d.appendChild(a); d.appendChild(el("br"));
+              var lab = c.kind === "email" ? "Email" : (LBL[c.label] || c.label || "Phone");
+              var a = el("a", null, lab + ": " + c.value); a.href = c.kind === "email" ? "mailto:" + c.value : tel(c.value); d.appendChild(a); d.appendChild(el("br"));
             });
             var iv = invs.filter(function (i) { return i.resident_id === y.id; })[0];
             if (iv) d.appendChild(el("div", "hint", "Portal invite: " + iv.status + (iv.status === "pending" ? " (expires " + S.when(iv.expires_at) + ")" : iv.accepted_at ? " " + S.when(iv.accepted_at) : "")));
             nodes.push(d);
           });
           if (!res.length) nodes.push(el("p", "hint", "No residents on this lease."));
+          if (res.length && (cons.length || emer.length)) {
+            var ed = el("div", "note"); ed.appendChild(el("div", "meta", "Emergency contact"));
+            if (!emer.length) ed.appendChild(el("p", "hint", "None on file."));
+            emer.forEach(function (e) {
+              ed.appendChild(el("p", null, e.name + (e.relationship ? " (" + e.relationship + ")" : "")));
+              [[e.phone, e.phone_label], [e.alt_phone, e.alt_phone_label]].forEach(function (pp) {
+                if (!pp[0]) return; var a = el("a", null, (LBL[pp[1]] || "Phone") + ": " + pp[0]); a.href = tel(pp[0]); ed.appendChild(a); ed.appendChild(el("br"));
+              });
+            });
+            nodes.push(ed);
+          }
           if ((role === "admin" || role === "manager") && res.length) nodes.push(inviteBox(r, res));
           fill("Residents", nodes);
         });
