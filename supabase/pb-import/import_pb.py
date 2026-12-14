@@ -333,11 +333,12 @@ def main():
     ap.add_argument("--property", default=PROPERTY_DEFAULT); ap.add_argument("--out", default="./out"); ap.add_argument("--check", action="store_true")
     ap.add_argument("--index", help="auto: index.csv with file,code,report,as_of hints (default: <folder>/index.csv)")
     ap.add_argument("--json", action="store_true", help="auto: print the summary as JSON")
+    ap.add_argument("--owner-copy", action="store_true", help="auto: load every parsed report as an owner-only copy (kind '<kind>_owner')")
     a = ap.parse_args()
     if a.kind == "auto":
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import pb_auto
-        summ = pb_auto.run(a.file, a.out, a.check, a.property, a.index)
+        summ = pb_auto.run(a.file, a.out, a.check, a.property, a.index, owner_copy=a.owner_copy)
         if a.json: print(json.dumps(summ, indent=1, default=str)); return
         print("%-60s %-5s %-20s %-6s %-7s %-10s %5s %5s  checks" % ("file", "code", "kind", "aud", "status", "as_of", "rows", "lines"))
         for x in summ:

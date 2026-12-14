@@ -22,7 +22,9 @@ OWNER_KINDS_NEW = {"deposit_transactions", "collections_activity", "activity_con
                    # batch 10: owner financials (income/expense, revenue, P&L)
                    "income_expense_12mo", "community_revenue", "pl_detail",
                    # batch 11: owner financials (P&L summary, PM P/L statement, P&L by property)
-                   "pl_summary", "pl_by_property"}
+                   "pl_summary", "pl_by_property",
+                   # batch 14 (Dec 14): owner-only copies loaded with --owner-copy
+                   "rent_roll_owner", "receipts_by_charge_owner"}
 OWNER_KINDS = OWNER_KINDS_NEW | {"gl", "trial_balance", "bills", "vendors", "checks", "bank_deposits", "income_statement", "budget", "balance_sheet",
                "cash_flow", "owner_statement", "journal", "unknown"}
 TRANSACTIONAL = {"ledger", "receipts", "gl", "journal", "checks", "bank_deposits", "bills", "deposit_batches", "moves", "notices"}
@@ -59,7 +61,7 @@ def kind_from_text(s):
     return None
 
 def audience(kind):
-    return "owner" if kind in OWNER_KINDS else "staff"
+    return "owner" if kind in OWNER_KINDS or (kind or "").endswith("_owner") else "staff"
 
 # raw text of these is never stored: it carries comments, employers, birthdays, license and partial SSN fields (the parsed rows keep names, units and amounts only)
 NO_RAW_LINES = {"A490", "A491", "A492", "A111"}
@@ -384,13 +386,24 @@ def blank_prints(reps):
             R.notes.append("header-only print: %s %s lists %d deposits ($%.2f) closed %s to %s, so this print is incomplete; kept as a file only" %
                            (best[0].code, best[0].file_name, best[1], best[2], R.period_start.isoformat(), R.period_end.isoformat()))
 
-def run(target, out_dir, check, prop=SC, index=None):
+def owner_copy_of(R):
+    """--owner-copy (batch 14): load a report as an owner-only copy under '<kind>_owner' so the staff pages that read '<kind>' do not change."""
+    if R.status != "parsed" or not R.kind: return
+    if R.legacy: raise SystemExit("--owner-copy does not support table (CSV) imports that write ledger tables: %s" % R.file_name)
+    if not R.kind.endswith("_owner") and R.kind not in OWNER_KINDS: R.kind = R.kind + "_owner"
+    for r in R.rows: r["kind"] = R.kind
+    R.audience = "owner"; R.contacts = []
+    R.notes.append("owner-only copy (--owner-copy): kind %s, audience owner" % R.kind)
+
+def run(target, out_dir, check, prop=SC, index=None, owner_copy=False):
     idx = read_index(index or (os.path.join(target, "index.csv") if os.path.isdir(target) else None))
     reps = []; summary = []
     for f in files_in(target):
         reps.append(analyse(f, idx.get(os.path.basename(f)), prop))
     cross_checks(reps)
     blank_prints(reps)
+    if owner_copy:
+        for R in reps: owner_copy_of(R)
     for R in reps:
         bad = sum(1 for c in R.checks if not c[1]); ok = sum(1 for c in R.checks if c[1])
         summary.append({"file": R.file_name, "code": R.code, "kind": R.kind, "audience": R.audience, "status": R.status, "parser": R.parser,
