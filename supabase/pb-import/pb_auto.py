@@ -27,7 +27,9 @@ OWNER_KINDS_NEW = {"deposit_transactions", "collections_activity", "activity_con
                    # batch 14 (Dec 14): owner-only copies loaded with --owner-copy
                    "rent_roll_owner", "receipts_by_charge_owner",
                    # batches 15/16 (Dec 14): accounting / GL / collections recap, and birthday lists (full birth dates + addresses)
-                   "subsidy_activity", "collections_recap", "recap_journal", "check_register", "gl_detail", "birthdays"}
+                   "subsidy_activity", "collections_recap", "recap_journal", "check_register", "gl_detail", "birthdays",
+                   # batch 17 (Dec 14): PB 2026 income statement, EFT reconciliation, owner copies of B525 deposit batches
+                   "income_statement_pb", "eft_reconciliation", "deposit_batches_owner"}
 OWNER_KINDS = OWNER_KINDS_NEW | {"gl", "trial_balance", "bills", "vendors", "checks", "bank_deposits", "income_statement", "budget", "balance_sheet",
                "cash_flow", "owner_statement", "journal", "unknown"}
 TRANSACTIONAL = {"ledger", "receipts", "gl", "journal", "checks", "bank_deposits", "bills", "deposit_batches", "moves", "notices"}
@@ -197,6 +199,8 @@ def analyse(path, hint=None, prop=SC):
             if R.code == "A530": R.kind = "collections_activity"
             R.as_of = p.as_of; R.period_start = p.period_start; R.period_end = p.period_end
             if not R.title and R.code in TITLE_FIRST_CELL: R.title = p.title
+            if R.code == "A155" and "_v2_" in R.file_name:   # batch 17: second A155 print lists a different set of leases; kept beside v1, not instead of it
+                R.kind = "unit_rent_changes_alt"; R.notes.append("second print (13:25) of the same criteria lists 229 leases vs 250 in v1 (3,518 lines in common); shown on its own tab")
             R.printed_on = getattr(p, "printed_on", None)
             R.printed = p.printed; R.parsed = p.parsed; R.checks = [list(c) for c in p.checks]; R.notes += p.notes
             rows = p.rows
@@ -370,7 +374,7 @@ def cross_checks(reps):
         if a411: tie(a411, "market rent = %s market rent", a410, a411.parsed.get("market_rent"), a410.parsed.get("market_rent")); tie(a411, "lease rent = %s lease rent", a410, a411.parsed.get("lease_rent"), a410.parsed.get("lease_rent"))
 
 RAW_DEDUPE = {"A496", "O270", "O273"}
-TITLE_FIRST_CELL = {"A440", "A535", "A540", "A541", "A576", "L311", "L380", "L390", "P110", "P120", "P130", "A155", "A165", "A496", "O270", "O273"}
+TITLE_FIRST_CELL = {"L304", "E101", "A440", "A535", "A540", "A541", "A576", "L311", "L380", "L390", "P110", "P120", "P130", "A155", "A165", "A496", "O270", "O273"}
 BLANK_PRINT_CODES = {"B310", "B311", "B320"}   # deposit-family reports that B310 detail can contradict (B312 ProPay is separate)
 def blank_prints(reps):
     """A header-only print for a period in which a loaded B310 shows deposits is an incomplete print: keep the file, do not let it become 'latest'."""
