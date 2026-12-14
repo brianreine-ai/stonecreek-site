@@ -14,6 +14,7 @@
 <link rel="stylesheet" href="../../assets/staff.css">
 <link rel="stylesheet" href="../../assets/rentroll.css">
 <link rel="stylesheet" href="../../assets/pms.css">
+<link rel="stylesheet" href="../../assets/bills.css">
 </head>
 <body>
 <header>
@@ -34,12 +35,14 @@
   <div class="box warn"><strong>Do not type Social Security, bank or card numbers.</strong></div>
 
   <form id="billform" class="card narrow" autocomplete="off" novalidate>
-   <div class="field"><label for="vendor">Vendor</label><input type="text" id="vendor" maxlength="200" required></div>
+   <div class="field"><label for="property">Property</label><select id="property" required><option value="stone_creek">Stone Creek Apartments</option><option value="ost">Old Spanish Trail Mini Storage (OST)</option></select></div>
+   <div class="field ta"><label for="vendor">Vendor (QuickBooks list)</label><input type="text" id="vendor" maxlength="200" required autocomplete="off" role="combobox" aria-expanded="false" aria-controls="vendor_list" placeholder="Type to search vendors"><input type="hidden" id="vendor_id"><ul class="ta-list" id="vendor_list" role="listbox" hidden></ul><span class="hint" id="vendor_hint">Pick the vendor from the list. Most-used Stone Creek vendors are shown first.</span></div>
    <div class="field"><label for="amount">Amount</label><input type="number" id="amount" min="0.01" step="0.01" inputmode="decimal" required></div>
    <div class="field"><label for="bill_date">Bill date</label><input type="date" id="bill_date" required></div>
    <div class="field"><label for="due_date">Due date</label><input type="date" id="due_date"></div>
-   <div class="field"><label for="expense_account">Expense account or category</label><input type="text" id="expense_account" maxlength="200" placeholder="e.g. Repairs and maintenance"></div>
-   <div class="field"><label for="property">Property</label><select id="property" required><option value="stone_creek">Stone Creek Apartments</option><option value="ost">Old Spanish Trail Mini Storage (OST)</option></select></div>
+   <div class="field ta"><label for="expense_account">Expense account (QuickBooks list)</label><input type="text" id="expense_account" maxlength="200" required autocomplete="off" role="combobox" aria-expanded="false" aria-controls="account_list" placeholder="Type to search accounts"><input type="hidden" id="account_id"><ul class="ta-list" id="account_list" role="listbox" hidden></ul><span class="hint">Pick the account from the list. Most-used Stone Creek accounts are shown first.</span></div>
+   <div class="field"><label for="qbo_class">Class (QuickBooks)</label><select id="qbo_class" required></select><span class="hint">Set from the property. Change it only if the bill belongs to another class.</span></div>
+   <div class="field"><label for="qbo_terms">Terms (QuickBooks)</label><select id="qbo_terms"><option value="">(not set)</option></select></div>
    <div class="field"><label for="invoice_number">Invoice number</label><input type="text" id="invoice_number" maxlength="100"></div>
    <div class="field"><label for="memo">Memo</label><textarea id="memo" maxlength="2000"></textarea></div>
    <div class="field"><label for="attachment">Attachment (PDF or photo, up to 25 MB)</label><input type="file" id="attachment" accept="application/pdf,image/jpeg,image/png,image/webp"></div>
@@ -53,7 +56,7 @@
   <h2 id="listh">My submitted bills</h2>
   <div id="listmsg" class="hint" aria-live="polite"></div>
   <div class="tablewrap"><table class="rr" id="billtable">
-   <thead><tr><th>Bill</th><th>Vendor</th><th>Amount</th><th>Bill date</th><th>Due</th><th>Property</th><th>Invoice</th><th>Attachment</th><th class="ownercol" hidden>Submitted by</th><th>Status</th><th class="ownercol" hidden>Delivery</th></tr></thead>
+   <thead><tr><th>Bill</th><th>Vendor</th><th>Amount</th><th>Bill date</th><th>Due</th><th>Property</th><th>Account</th><th>Class</th><th>Invoice</th><th>Attachment</th><th class="ownercol" hidden>Submitted by</th><th>Status</th><th class="ownercol" hidden>Delivery</th></tr></thead>
    <tbody id="billrows"></tbody>
   </table></div>
  </section>
