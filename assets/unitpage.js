@@ -41,7 +41,7 @@
     facts(top, [["Status", u.status], ["Floor plan", u.floor_plan], ["Bedrooms", u.bedrooms], ["Baths", u.bathrooms], ["Square feet", u.sq_ft],
                 ["Market rent", u.market_rent != null ? SC.money(u.market_rent) : ""], ["Lease", cur ? SC.day(cur.start_date) + " to " + SC.day(cur.end_date) : "No current lease"],
                 ["Lease rent", cur && cur.lease_rent != null ? SC.money(cur.lease_rent) : ""], ["Deposit held", cur && cur.deposit_held != null ? SC.money(cur.deposit_held) : ""],
-                ["Balance", cur && cur.balance != null ? SC.money(cur.balance) + (cur.balance_as_of ? " (as of " + SC.day(cur.balance_as_of) + ")" : "") : ""], ["Notes", u.notes]]);
+                ["Balance", cur && cur.balance != null ? SC.money(cur.balance) + (Number(cur.balance) < 0 ? " (prepaid credit)" : "") + (cur.balance_as_of ? " (as of " + SC.day(cur.balance_as_of) + ")" : "") : ""], ["Notes", u.notes]]);
     // residents
     var rc = card("Residents and contacts");
     if (!d.can_contact) rc.appendChild(el("p", "hint", "Phones and emails are shown to the office manager and admins."));
@@ -51,6 +51,10 @@
       anyRes = true;
       rc.appendChild(el("h3", null, (l.is_current ? "Current lease" : "Past lease") + ": " + SC.day(l.start_date) + " to " + SC.day(l.end_date)));
       tbl(rc, [["name", "Name"], ["role", "Role"], [function (r) { return (r.phones || []).join(", "); }, "Phones"], [function (r) { return (r.emails || []).join(", "); }, "Emails"]], l.residents);
+      // PropertyBoss's Current Lease Listing (A158) sometimes prints the names in the other order, so the lease email landed on the co-tenant row.
+      var prim = l.residents.filter(function (r) { return r.role === "primary"; })[0];
+      var coMail = l.residents.filter(function (r) { return r.role !== "primary" && (r.emails || []).length; });
+      if (d.can_contact && prim && !(prim.emails || []).length && coMail.length) rc.appendChild(el("p", "hint", "The email above is on the " + coMail[0].role.replace("_", "-") + " row because PropertyBoss's Current Lease Listing (A158) lists the names in a different order from the rent roll. Check A158 before using it."));
     });
     if (!anyRes) waitBox(rc, "No residents on file for this unit yet.");
     // lease history
@@ -61,7 +65,7 @@
       lh.appendChild(el("h3", null, "What each PropertyBoss report said"));
       tbl(lh, [[function (h) { return KIND[h.kind] || h.kind; }, "Report"], ["as_of", "As of", "date"], ["resident", "Resident"], [function (h) { return h.data.lease_start; }, "Lease start", "date"],
                [function (h) { return h.data.lease_end; }, "Lease end", "date"], [function (h) { return h.data.lease_rent; }, "Rent", "money"], [function (h) { return h.data.balance; }, "Balance", "money"],
-               [function (h) { return h.data.deposits_held; }, "Deposits", "money"], [function (h) { return h.data.renewal_date ? "renewal " + SC.day(h.data.renewal_date) : h.data.planned_move_out ? "planned move-out " + SC.day(h.data.planned_move_out) : (h.data.vacant ? "vacant" : ""); }, "Note"]], hist);
+               [function (h) { return h.data.deposits_held; }, "Deposits", "money"], [function (h) { return [(h.data.month || h.data.group_month) && /expirations/.test(h.kind) ? "report month " + (h.data.month || h.data.group_month) : "", h.data.renewal_date ? "renewal " + SC.day(h.data.renewal_date) : h.data.planned_move_out ? "planned move-out " + SC.day(h.data.planned_move_out) : (h.data.vacant ? "vacant" : "")].filter(Boolean).join(", "); }, "Note"]], hist);
     } else if (!(d.leases || []).length) waitBox(lh, "Needs the PropertyBoss lease history export.");
     // this month's account (A152) and what is owed (A510 / A180)
     var acc = newest(d.history || [], "lease_account_status");
