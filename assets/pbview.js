@@ -242,7 +242,7 @@
   // ---------- pages ----------
   var RR = [UNIT, C("data.unit_type", "Type"), C("resident", "Resident"), C("data.lease_start", "Lease start", "date"), C("data.lease_end", "Lease end", "date"),
             C("data.market_rent", "Market rent", "money"), C("data.lease_rent", "Lease rent", "money"), C("data.deposits_held", "Deposits held", "money"), C("data.balance", "Balance", "money")];
-  var EXP = [C("data.month|data.group_month", "Month"), UNIT, C("resident", "Resident"), C("data.lease_start", "Lease start", "date"), C("data.lease_end", "Lease end", "date"),
+  var EXP = [C("data.month|data.group_month", "Report month"), UNIT, C("resident", "Resident"), C("data.lease_start", "Lease start", "date"), C("data.lease_end", "Lease end", "date"),
              C("data.move_out_planned|data.planned_move_out", "Planned move-out", "date"), C("data.move_out_date", "Move-out", "date"), C("data.renewal_date", "Renewal", "date"),
              C("data.lease_rent", "Lease rent", "money"), C("data.market_rent", "Market rent", "money"), C("data.loss_to_lease", "Loss to lease", "money"),
              C("data.prev_change_date|data.prior_change_date", "Last change", "date"), C("data.prev_amount|data.prior_amount", "Previous rent", "money")];
