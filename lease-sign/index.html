@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign your lease | Stone Creek Apartments</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#1d4f91">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://dqgvhwyqsyzgwojsnhhd.supabase.co; base-uri 'self'; form-action 'self'">
+<link rel="icon" href="../favicon.ico" sizes="any">
+<link rel="stylesheet" href="../assets/forms.css">
+<link rel="stylesheet" href="../assets/staff.css">
+<link rel="stylesheet" href="../assets/pms.css">
+<style>
+#pad{border:1px solid #9aa6b2;border-radius:8px;background:#fff;touch-action:none;width:100%;max-width:520px;height:160px;display:block}
+.sig-tabs button[aria-pressed="true"]{background:#1d4f91;color:#fff}
+</style>
+</head>
+<body>
+<header><div class="wrap"><a href="../" aria-label="Stone Creek Apartments home"><img src="../assets/logo.jpg" alt="Stone Creek Apartments logo" width="409" height="152"></a></div></header>
+<main class="wrap">
+ <h1>Sign your lease</h1>
+ <div id="status" class="lead">Loading your lease...</div>
+ <div id="testbanner" class="box warn" hidden><strong>TEST.</strong> This is a test lease for a dummy tenant. It is not a binding lease.</div>
+ <section id="lease" hidden>
+  <dl class="facts" id="facts"></dl>
+  <p><button type="button" class="btn btn-ghost" id="readpdf">Read the lease (PDF)</button></p>
+  <div id="signarea">
+   <h2>Sign</h2>
+   <p class="sig-tabs"><button type="button" class="btn btn-ghost" id="tab-typed" aria-pressed="true">Type my signature</button> <button type="button" class="btn btn-ghost" id="tab-drawn" aria-pressed="false">Draw my signature</button></p>
+   <div class="field" id="typed-wrap"><label for="signame">Type your full name</label><input type="text" id="signame" maxlength="120" autocomplete="name"></div>
+   <div class="field" id="drawn-wrap" hidden><label for="signame2">Type your full name</label><input type="text" id="signame2" maxlength="120" autocomplete="name"><label>Draw your signature in the box</label><canvas id="pad" width="520" height="160"></canvas> <button type="button" class="btn btn-ghost" id="clearpad">Clear</button></div>
+   <div class="field"><label><input type="checkbox" id="consent"> I have read the lease. I agree to sign it electronically, and I agree that my electronic signature is as valid as a handwritten one.</label></div>
+   <div class="actions"><button type="button" class="btn btn-primary" id="signbtn">Sign lease</button> <button type="button" class="btn btn-ghost" id="declinebtn">Decline</button></div>
+   <div id="signmsg" class="msg" aria-live="polite"></div>
+  </div>
+  <div id="done" class="box" hidden></div>
+ </section>
+</main>
+<footer><div class="wrap">Stone Creek Apartments, 400 Joseph St, Slidell, LA 70458, (985) 781-0149. Your signing is recorded with the date, time and IP address.</div></footer>
+<script src="../assets/config.js"></script>
+<script src="../assets/lease-sign.js"></script>
+</body>
+</html>

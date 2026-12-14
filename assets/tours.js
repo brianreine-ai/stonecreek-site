@@ -20,7 +20,8 @@
     return st.rows.filter(function (x) {
       var open = x.status === "requested" || x.status === "confirmed";
       if (f === "upcoming" && !(open && future(x))) return false;
-      if ((f === "requested" || f === "confirmed") && !(x.status === f && future(x))) return false;
+      if (f === "requested" && x.status !== "requested") return false; // still needs confirming even after the slot time passed
+      if (f === "confirmed" && !(x.status === "confirmed" && future(x))) return false;
       if (f === "past" && future(x)) return false;
       if (f === "cancelled" && x.status !== "cancelled") return false;
       if (q) { var hay = [x.ref, x.full_name, x.phone, x.email, x.floor_plan].join(" ").toLowerCase(); if (q.split(/\s+/).some(function (t) { return hay.indexOf(t) < 0; })) return false; }
@@ -31,7 +32,9 @@
   function render() {
     var k = $("kpis"); k.textContent = "";
     var up = st.rows.filter(function (x) { return future(x) && (x.status === "requested" || x.status === "confirmed"); });
-    k.appendChild(kpi("Needs confirming", String(up.filter(function (x) { return x.status === "requested"; }).length)));
+    var reqAll = st.rows.filter(function (x) { return x.status === "requested"; });
+    var reqPast = reqAll.length - up.filter(function (x) { return x.status === "requested"; }).length;
+    k.appendChild(kpi("Needs confirming", String(reqAll.length) + (reqPast ? " (" + reqPast + " past the time)" : "")));
     k.appendChild(kpi("Confirmed upcoming", String(up.filter(function (x) { return x.status === "confirmed"; }).length)));
     var today = S.todayISO();
     k.appendChild(kpi("Today", String(up.filter(function (x) { return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago" }).format(new Date(x.slot_start)) === today; }).length)));

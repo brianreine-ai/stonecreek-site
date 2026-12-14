@@ -70,7 +70,7 @@
     if (acc) {
       ac.appendChild(el("p", "hint", "From the PropertyBoss Lease Account Status report (A152) as of " + SC.day(acc.as_of) + "."));
       facts(ac, [["Starting balance", SC.money(acc.data.starting_balance)], ["Charges", SC.money(acc.data.charges)], ["Payments", SC.money(acc.data.payments)], ["Ending balance", SC.money(acc.data.ending_balance)], ["Rent due lines", SC.money(acc.data.rent_due)]]);
-      if ((acc.data.charge_lines || []).length) tbl(ac, [["name", "Charge", "wrap"], ["prior", "Before this month", "money"], ["due", "Due", "money"], ["current", "This month", "money"]], acc.data.charge_lines);
+      if ((acc.data.charge_lines || []).length) tbl(ac, [["name", "Charge", "wrap"], ["prior", "Before this month", "money"], ["due", "Due date", "date"], ["current", "This month", "money"]], acc.data.charge_lines);
     } else ac.appendChild(el("p", "hint", "No account status for this unit on the latest report."));
     var dqc = card("Owed and prepaid");
     if (dq) {
@@ -129,7 +129,19 @@
     else waitBox(rp, "Needs the PropertyBoss receipts export.");
     // open items
     var oi = card("Open items (unpaid charges)");
-    if ((d.open_items || []).length) { oi.appendChild(el("p", "hint", "From the PropertyBoss " + (d.open_items[0].source || "Accounts Receivable report") + " as of " + SC.day(d.open_items[0].as_of) + ".")); tbl(oi, [["date", "Date", "date"], ["item", "Item"], ["type", "Type"], ["lease_start", "Lease start", "date"], ["amount_due", "Amount due", "money"], ["comments", "Comments", "wrap"]], d.open_items, "amount_due"); }
+    if ((d.open_items || []).length) {
+      // PropertyBoss lists open items for every lease this unit ever had; split the current lease from earlier leases so the total is not misread.
+      var curStart = null; (d.leases || []).forEach(function (l) { if (l.is_current && l.start_date) curStart = String(l.start_date).slice(0, 10); });
+      var cur = [], old = [];
+      d.open_items.forEach(function (x) { var ls = x.lease_start ? String(x.lease_start).slice(0, 10) : null; (curStart && ls && ls !== curStart ? old : cur).push(x); });
+      var sumOf = function (a) { var t = 0; a.forEach(function (x) { t += Number(x.amount_due) || 0; }); return Math.round(t * 100) / 100; };
+      oi.appendChild(el("p", "hint", "From the PropertyBoss " + (d.open_items[0].source || "Accounts Receivable report") + " as of " + SC.day(d.open_items[0].as_of) + "."));
+      if (old.length) {
+        oi.appendChild(el("p", "hint", "Current lease (started " + SC.day(curStart) + "): " + cur.length + " item" + (cur.length === 1 ? "" : "s") + ", " + SC.money(sumOf(cur)) + ". Earlier leases of this unit: " + old.length + " item" + (old.length === 1 ? "" : "s") + ", " + SC.money(sumOf(old)) + "."));
+        if (cur.length) { oi.appendChild(el("h3", null, "Current lease")); tbl(oi, [["date", "Date", "date"], ["item", "Item"], ["type", "Type"], ["lease_start", "Lease start", "date"], ["amount_due", "Amount due", "money"], ["comments", "Comments", "wrap"]], cur, "amount_due"); }
+        oi.appendChild(el("h3", null, "Earlier leases")); tbl(oi, [["date", "Date", "date"], ["item", "Item"], ["type", "Type"], ["lease_start", "Lease start", "date"], ["amount_due", "Amount due", "money"], ["comments", "Comments", "wrap"]], old, "amount_due");
+      } else tbl(oi, [["date", "Date", "date"], ["item", "Item"], ["type", "Type"], ["lease_start", "Lease start", "date"], ["amount_due", "Amount due", "money"], ["comments", "Comments", "wrap"]], d.open_items, "amount_due");
+    }
     else oi.appendChild(el("p", "hint", "None on the latest open transactions report."));
     // deposits + recurring
     var dp = card("Deposits held");
@@ -143,10 +155,37 @@
     else if (a411.length) tbl(rcg, [[function (h) { return h.data.charge_name; }, "Charge"], [function (h) { return h.data.amount; }, "Amount", "money"], ["as_of", "Report as of", "date"]], a411);
     else rcg.appendChild(el("p", "hint", "Rent only (no other repeating charges on the latest report)."));
     if (d.aging) { var ag = card("Aging"); facts(ag, [["As of", SC.day(d.aging.as_of)], ["Current", SC.money(d.aging.bucket_current)], ["30", SC.money(d.aging.bucket_30)], ["60", SC.money(d.aging.bucket_60)], ["90", SC.money(d.aging.bucket_90)], ["90+", SC.money(d.aging.bucket_90plus)], ["Total", SC.money(d.aging.total)]]); }
+    if (["admin", "manager"].indexOf(role) >= 0 && d.unit) {
+      var wc = card("Leases written on the website");
+      var wa = el("p"); var wl = el("a", "btn btn-ghost", d.unit.status === "vacant" ? "Write a lease for this unit" : "Write a renewal for this unit");
+      wl.href = "../leases/#write=" + d.unit.id + (d.unit.status === "vacant" ? "" : "&renewal=1"); wa.appendChild(wl); wc.appendChild(wa);
+      var wl2 = el("div", "hint", "Loading..."); wc.appendChild(wl2);
+      SC.sb.from("lease_drafts").select("id, kind, signer_name, status, start_date, end_date, monthly_rent, signed_pdf_path, draft_pdf_path, is_test, created_at").eq("unit_id", d.unit.id).order("created_at", { ascending: false }).then(function (q) {
+        wl2.textContent = "";
+        if (q.error) { wl2.textContent = "Could not load written leases."; return; }
+        if (!q.data.length) { wl2.textContent = "None yet."; return; }
+        q.data.forEach(function (x) {
+          var row = el("p");
+          row.appendChild(document.createTextNode((x.is_test ? "TEST " : "") + (x.kind === "renewal" ? "Renewal" : "New lease") + " - " + x.signer_name + " - " + SC.day(x.start_date) + " to " + SC.day(x.end_date) + " - " + x.status + "  "));
+          var ob = el("button", "btn btn-ghost", x.signed_pdf_path ? "Open signed copy" : "Open draft PDF"); ob.type = "button";
+          ob.addEventListener("click", function () {
+            var w = window.open("", "_blank");
+            SC.sb.auth.getSession().then(function (ss) {
+              return fetch(SC.config.FUNCTIONS_URL + "/lease-office", { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + ss.data.session.access_token, apikey: SC.config.SUPABASE_PUBLISHABLE_KEY }, body: JSON.stringify({ action: "pdf", id: x.id, which: x.signed_pdf_path ? "signed" : "draft" }) }).then(function (rr) { return rr.json(); });
+            }).then(function (j) { if (j.url) { if (w) { w.opener = null; w.location = j.url; } else location.href = j.url; } else { if (w) w.close(); alert(j.error || "Could not open the PDF."); } });
+          });
+          row.appendChild(ob);
+          var al = el("a", null, " Audit trail"); al.href = "../leases/#audit=" + x.id; row.appendChild(al);
+          wl2.appendChild(row);
+        });
+      });
+    }
     if (d.documents) { var dc = card("Lease files"); if (d.documents.length) tbl(dc, [["kind", "Kind"], ["file_name", "File", "wrap"], ["uploaded_at", "Added", "date"]], d.documents); else dc.appendChild(el("p", "hint", "No signed lease file on record yet.")); }
   }
+  var role = null;
   SC.gate(["admin", "manager", "finance"]).then(function (me) {
     if (!me) return;
+    role = me.role;
     var id = new URLSearchParams(location.search).get("u");
     if (!id || !/^[0-9a-f-]{36}$/i.test(id)) { $("udbody").appendChild(el("div", "box warn", "Open a unit from Tenants or Rent collection.")); return; }
     SC.sb.rpc("unit_detail", { p_unit: id }).then(function (r) {
