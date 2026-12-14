@@ -359,6 +359,9 @@ def blank_prints(reps):
     """A header-only print for a period in which a loaded B310 shows deposits is an incomplete print: keep the file, do not let it become 'latest'."""
     b310 = [R for R in reps if R.code == "B310" and R.status == "parsed" and R.rows]
     for R in reps:
+        if "Brian-SelectAll-Print" in (R.path or "") and R.status in ("parsed", "raw"):
+            R.status = "raw"; R.notes.append("ignored: blank Select-All print run on PropertyBoss defaults (batch 7); the full-range reports from batch 4 are used instead")
+            continue
         if R.code == "B330" and R.status == "parsed" and not R.rows and not R.parsed.get("deposit"):
             R.status = "raw"; R.notes.append("kept as a file only: no deposit was picked, headings only"); continue
         if R.code not in BLANK_PRINT_CODES or R.status != "parsed" or R.rows or not (R.period_start and R.period_end): continue

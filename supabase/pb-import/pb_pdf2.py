@@ -1189,3 +1189,68 @@ def parse_b330(text):
     if not dep: p.notes.append("no deposit was picked when this was printed: the report has headings only")
     return p
 DETECT2.append(("B330", r"Transactions for a Deposit", parse_b330))
+
+
+# ================================================================ batch 8: A125 Work Order Completion (summary), A130 Unit Availability and Pre-Leased
+def _n(x):
+    x = x.strip()
+    return 0.0 if x in ("-", "") else float(x.replace(",", "").replace("$", ""))
+def parse_a125(text):
+    p = Parsed("work_order_completion", "A125", "Work Order Completion"); B.header_dates(text, p)
+    first = text.split("\f")[0]
+    m = re.search(r"Duration Based on (.+?)\s{2,}", first); basis = m.group(1).strip() if m else None
+    num = r"([\d,.]+|-)"
+    rx = re.compile(r"^\s*(.+?)\s{2,}" + r"\s+".join([num] * 10) + r"\s*$")
+    tot = None
+    for ln in first.split("\n"):
+        mm = rx.match(ln)
+        if not mm or re.search(r"Category|Backlog", ln): continue
+        v = [_n(x) for x in mm.groups()[1:]]
+        rec = {"category": mm.group(1).strip(), "starting_backlog": v[0], "new": v[1], "completed": v[2], "ending_backlog": v[3], "manhours_completed": v[4],
+               "avg_manhours": v[5], "within_24h": v[6], "within_48h": v[7], "within_7d": v[8], "over_7d": v[9], "basis": basis}
+        if rec["category"].startswith("Report Total"): tot = rec
+        else: p.rows.append(rec)
+    p.parsed = {"rows": len(p.rows), "starting_backlog": sum(r["starting_backlog"] for r in p.rows), "new": sum(r["new"] for r in p.rows),
+                "completed": sum(r["completed"] for r in p.rows), "ending_backlog": sum(r["ending_backlog"] for r in p.rows)}
+    if tot:
+        p.printed = {k: tot[k] for k in ("starting_backlog", "new", "completed", "ending_backlog")}
+        for k in ("starting_backlog", "new", "completed", "ending_backlog"): p.check("report total %s" % k.replace("_", " "), tot[k], p.parsed[k])
+    for r in p.rows:   # PropertyBoss arithmetic: start + new - completed should equal end
+        p.check("%s: starting + new - completed = ending backlog" % r["category"], r["ending_backlog"], r["starting_backlog"] + r["new"] - r["completed"])
+    p.notes.append("summary report: counts only, no cost columns")
+    return p
+DETECT2.append(("A125", r"Work Order Completion Report", parse_a125))
+
+def parse_a130(text):
+    p = Parsed("unit_availability", "A130", "Unit Availability and Pre-Leased"); B.header_dates(text, p)
+    first = text.split("\f")[0]; sec = None; printed = {}; totals = {}
+    for ln in first.split("\n"):
+        s_ = ln.rstrip()
+        m = re.match(r"^(Available|Pre-Leased|Unavailable|Not Available)[^\n]*?;\s*([A-Za-z -]+?)\s{2,}Total Units\s+(\d+)", s_)
+        if m: sec = m.group(1) + "; " + m.group(2).strip(); printed[sec] = {"units": int(m.group(3))}; continue
+        m = re.match(r"^\s*Total Market Rent for (.+?)\s+(" + MONEY + r")\s*$", s_)
+        if m and sec: printed[sec]["market_rent"] = money(m.group(2)); continue
+        m = re.match(r"^\s*Total Market Rent\s+(" + MONEY + r")\s*$", s_)
+        if m: totals["market_rent"] = money(m.group(1)); continue
+        if not sec or re.match(r"^\s*(Unit|Not Completed|Make Ready|Market)", s_.strip() and s_.strip() or "x"): continue
+        m = re.match(r"^(\S.*?)\s{2,}(?:(\S.*?)\s{2,})?\s*(" + MONEY + r")\s+(\d{1,2}/\d{1,2}/\d{4})\s+(\d+)\s*(\S.*)?$", s_)
+        if not m: continue
+        unit = m.group(1).strip(); rest = (m.group(6) or "").strip()
+        wo = re.match(r"^([\d,]+)(?:\s{2,}(.*))?$", rest)
+        rec = {"section": sec, "unit_text": unit, "unit_type": (m.group(2) or "").strip() or None, "market_rent": money(m.group(3)),
+               "date": pdate(m.group(4)), "date_is": "move_out" if "Notice" in sec else "vacant_since", "days_vacant": int(m.group(5)),
+               "make_ready_open": wo.group(1) if wo else None, "comments": (wo.group(2) if wo else rest) or None, "unit_key": None}
+        u = re.search(r"(\d{3,4}) Joseph Str\w*\s*-\s*(\d{1,4})", unit)
+        if u: rec["unit_key"] = ukey(u.group(1), u.group(2))
+        else: rec["unit_key"] = unit
+        rec["make_ready_open_count"] = len(rec["make_ready_open"].split(",")) if rec["make_ready_open"] else 0
+        p.rows.append(rec)
+    p.printed = {"sections": printed, **totals}
+    p.parsed = {"rows": len(p.rows), "market_rent": round(sum(r["market_rent"] for r in p.rows), 2)}
+    for k, v in printed.items():
+        rs = [r for r in p.rows if r["section"] == k]
+        p.check("%s: units" % k, v["units"], len(rs))
+        if "market_rent" in v: p.check("%s: market rent" % k, v["market_rent"], round(sum(r["market_rent"] for r in rs), 2))
+    if "market_rent" in totals: p.check("total market rent", totals["market_rent"], p.parsed["market_rent"])
+    return p
+DETECT2.append(("A130", r"Unit Availability and Pre-Leased Report", parse_a130))
