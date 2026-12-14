@@ -5,7 +5,9 @@
 // function env BILL_WEBHOOK_ENABLED is exactly "true".
 // Signing secret: function env BILL_WEBHOOK_SECRET, else Vault secret 'bill_webhook_secret' (service role only).
 // Header: X-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256 of "<t>.<raw body>">
-// Body: { action: "submit", vendor, amount, bill_date, due_date?, expense_account?, property: "stone_creek"|"ost",
+// QuickBooks codes (Dec 14, 2026): vendor, account, class and terms are QuickBooks Ids picked from the bill_qbo_* lists.
+// The server looks each Id up and stores the QuickBooks Id + name; unknown Ids are refused.
+// Body: { action: "submit", vendor_id, account_id, class_id?, terms_id?, amount, bill_date, due_date?, property: "stone_creek"|"ost",
 //         invoice_number?, memo?, attachment_path?, attachment_name?, attachment_link? }
 //    or { action: "deliver", id }  (Brian only: send a held bill once deliveries are enabled)
 import { admin, looksSensitive } from "../_shared/common.ts";
@@ -56,10 +58,14 @@ async function deliver(db: any, row: any): Promise<string> {
     id: row.id,
     bill_no: row.bill_no,
     vendor: row.vendor,
+    qbo_vendor: row.qbo_vendor_id ? { id: row.qbo_vendor_id, name: row.qbo_vendor_name } : null,
     amount: Number(row.amount),
     bill_date: row.bill_date,
     due_date: row.due_date,
     expense_account: row.expense_account,
+    qbo_account: row.qbo_account_id ? { id: row.qbo_account_id, name: row.qbo_account_name } : null,
+    qbo_class: row.qbo_class_id ? { id: row.qbo_class_id, name: row.qbo_class_name } : null,
+    qbo_terms: row.qbo_terms_id ? { id: row.qbo_terms_id, name: row.qbo_terms_name } : null,
     property: row.property,
     property_name: PROP[row.property] ?? row.property,
     invoice_number: row.invoice_number,
@@ -129,18 +135,39 @@ Deno.serve(async (req) => {
   }
   if (action !== "submit") return out(req, { error: "Bad request" }, 400);
 
-  const vendor = str(b.vendor, 200);
+  const vendor_id = str(b.vendor_id, 40);
+  const account_id = str(b.account_id, 40);
+  let class_id = str(b.class_id, 40);
+  const terms_id = str(b.terms_id, 40);
   const amount = Math.round(Number(b.amount) * 100) / 100;
   const bill_date = String(b.bill_date ?? "");
   const due_date = str(b.due_date, 10);
   const property = String(b.property ?? "");
   const attachment_link = str(b.attachment_link, 1000);
   const attachment_path = str(b.attachment_path, 400);
-  if (!vendor) return out(req, { error: "Type the vendor." }, 400);
+  if (!PROP[property]) return out(req, { error: "Pick the property." }, 400);
+  if (!vendor_id) return out(req, { error: "Pick the vendor from the QuickBooks list." }, 400);
+  if (!account_id) return out(req, { error: "Pick the expense account from the QuickBooks list." }, 400);
+  const { data: vrow } = await db.from("bill_qbo_vendors").select("id, name").eq("id", vendor_id).maybeSingle();
+  if (!vrow) return out(req, { error: "That vendor is not in the QuickBooks list. Pick it from the list." }, 400);
+  const { data: arow } = await db.from("bill_qbo_accounts").select("id, name").eq("id", account_id).maybeSingle();
+  if (!arow) return out(req, { error: "That account is not in the QuickBooks list. Pick it from the list." }, 400);
+  if (!class_id) {
+    const { data: dc } = await db.from("bill_qbo_classes").select("id").eq("default_for_property", property).maybeSingle();
+    class_id = dc?.id ?? null;
+  }
+  const { data: crow } = class_id ? await db.from("bill_qbo_classes").select("id, name").eq("id", class_id).maybeSingle() : { data: null };
+  if (!crow) return out(req, { error: "Pick the class from the QuickBooks list." }, 400);
+  let trow: { id: string; name: string } | null = null;
+  if (terms_id) {
+    const { data: t } = await db.from("bill_qbo_terms").select("id, name").eq("id", terms_id).maybeSingle();
+    if (!t) return out(req, { error: "Pick the terms from the QuickBooks list." }, 400);
+    trow = t;
+  }
+  const vendor: string = vrow.name;
   if (!Number.isFinite(amount) || amount <= 0 || amount >= 100000000) return out(req, { error: "Type the bill amount." }, 400);
   if (!validDate(bill_date)) return out(req, { error: "Pick the bill date." }, 400);
   if (due_date && !validDate(due_date)) return out(req, { error: "The due date is not a date." }, 400);
-  if (!PROP[property]) return out(req, { error: "Pick the property." }, 400);
   if (attachment_link && !/^https?:\/\/[^\s]+$/i.test(attachment_link)) return out(req, { error: "The attachment link must start with http:// or https://." }, 400);
   if (attachment_path) {
     if (!attachment_path.startsWith(uid + "/") || attachment_path.includes("..")) return out(req, { error: "The attachment could not be used." }, 400);
@@ -149,14 +176,18 @@ Deno.serve(async (req) => {
     // deno-lint-ignore no-explicit-any
     if (!(files ?? []).some((f: any) => f.name === parts[parts.length - 1])) return out(req, { error: "The attachment did not finish uploading. Try again." }, 400);
   }
-  if (looksSensitive([vendor, b.expense_account, b.invoice_number, b.memo, attachment_link].map((x) => String(x ?? "")).join(" "))) {
+  if (looksSensitive([b.invoice_number, b.memo, attachment_link].map((x) => String(x ?? "")).join(" "))) {
     return out(req, { error: "Please remove any Social Security, ID, bank or card numbers. We never ask for them here." }, 400);
   }
 
   const origin = req.headers.get("origin") ?? "";
   const row = {
     vendor, amount, bill_date, due_date,
-    expense_account: str(b.expense_account, 200),
+    expense_account: arow.name,
+    qbo_vendor_id: vrow.id, qbo_vendor_name: vrow.name,
+    qbo_account_id: arow.id, qbo_account_name: arow.name,
+    qbo_class_id: crow.id, qbo_class_name: crow.name,
+    qbo_terms_id: trow?.id ?? null, qbo_terms_name: trow?.name ?? null,
     property,
     invoice_number: str(b.invoice_number, 100),
     memo: str(b.memo, 2000),

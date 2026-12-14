@@ -1,0 +1,8 @@
+/* Enter bill: type-ahead lists for QuickBooks vendors and accounts */
+.field.ta { position: relative; }
+.ta-list { position: absolute; left: 0; right: 0; z-index: 20; margin: 2px 0 0; padding: 0; list-style: none; background: #fff; border: 1px solid #b8c4d6; border-radius: 6px; max-height: 280px; overflow-y: auto; box-shadow: 0 4px 12px rgba(0,0,0,.12); }
+.ta-list li { padding: 7px 10px; cursor: pointer; }
+.ta-list li.ta-head { cursor: default; font-size: .85em; color: #555; background: #f2f5f9; font-weight: 600; }
+.ta-list li.ta-active, .ta-list li:not(.ta-head):hover { background: #e6eefb; }
+.ta-list li .ta-sub { color: #666; font-size: .85em; }
+input.ta-picked { border-color: #2e7d32; }
