@@ -182,7 +182,7 @@
     var e = $("empty"); e.textContent = ""; e.hidden = false; $("tablebox").hidden = true;
     var b = el("div", "box " + (err ? "warn" : "info"));
     if (err) b.textContent = "Could not load: " + (err.message || err);
-    else { b.appendChild(el("strong", null, WAIT + ". ")); b.appendChild(document.createTextNode(tab.empty || "This section fills in when the matching PropertyBoss report is imported.")); }
+    else { b.appendChild(el("strong", null, (tab.loadedEmpty ? "Report loaded, no lines" : WAIT) + ". ")); b.appendChild(document.createTextNode(tab.empty || "This section fills in when the matching PropertyBoss report is imported.")); }
     e.appendChild(b);
   }
   function openTab(tab) {
@@ -321,7 +321,7 @@
         kpis: function (res) { kpis([["Leases", String(res.rows.length)], ["Current rent", SC.money(sum(res.rows, "data.current_rent"))], ["Rent changes", String(sum(res.rows, "data.n_changes"))]]); } },
       { id: "renewoffers", label: "Renewal offers (A156)", note: "PropertyBoss Renewal Report on its default settings: due-by dates run 2017 to 2024, so these are old renewal offers, not upcoming ones. PropertyBoss can't rerun this report with dates; for upcoming renewals use the Lease expirations tab (A140).", empty: "Needs the PropertyBoss Renewal Report (A156) export.",
         load: fromAny(["renewals"], [UNIT, C("resident", "Tenant"), C("data.total", "Current total", "money"), C("data.new_rent", "New rent", "money"), C("data.increase", "Increase", "money"), C("data.additional_deposit", "Extra deposit", "money"), C("data.due_by", "Due by", "date")]) },
-      { id: "leaseoptions", label: "Lease options (A241)", empty: "PropertyBoss printed Lease Options Expiration (A241) for 1/1/2025 to 12/31/2027 on 12/13/2026 with headings only: no lease options on file.",
+      { id: "leaseoptions", loadedEmpty: true, label: "Lease options (A241)", empty: "PropertyBoss printed Lease Options Expiration (A241) for 1/1/2025 to 12/31/2027 on 12/13/2026 with headings only: no lease options on file.",
         load: fromAny(["lease_options"], [UNIT]) },
       { id: "history", label: "Lease history", empty: "Needs the PropertyBoss lease history (past leases) export.", load: fromKind("lease_history") }
     ] },
@@ -404,9 +404,9 @@
       { id: "schedchg", label: "Scheduled charges Nov vs Dec (A420)", note: "PropertyBoss Scheduled Charges Comparison, printed 12/13/2026: contractual (scheduled) monthly charges per lease, November vs December. Scheduled amounts, not what was posted.", empty: "Needs the PropertyBoss Scheduled Charges Comparison (A420) export.",
         load: fromAny(["scheduled_charges_compare"], [UNIT, C("resident", "Tenant"), C("data.lease_start", "Lease start", "date"), C("data.lease_end", "Lease end", "date"), C("data.transaction", "Charge"), C("data.prev_amount", "November", "money"), C("data.cur_amount", "December", "money"), C("data.variance", "Change", "money")]),
         kpis: function (res) { var rent = res.rows.filter(function (r) { return r.data.transaction === "Rent Due"; }); kpis([["Charge lines", String(res.rows.length)], ["November", SC.money(sum(res.rows, "data.prev_amount"))], ["December", SC.money(sum(res.rows, "data.cur_amount"))], ["Change", SC.money(sum(res.rows, "data.variance"))], ["December rent", SC.money(sum(rent, "data.cur_amount"))]]); } },
-      { id: "postedchg", label: "Posted charges comparison (A421)", empty: "PropertyBoss printed Posted Charges Comparison (A421) for 1/1/2025 to 12/13/2026 on 12/13/2026 as 16 blank pages: no charge lines, so it can't show whether December late fees were posted.",
+      { id: "postedchg", loadedEmpty: true, label: "Posted charges comparison (A421)", empty: "PropertyBoss printed Posted Charges Comparison (A421) for 1/1/2025 to 12/13/2026 on 12/13/2026 as 16 blank pages: no charge lines, so it can't show whether December late fees were posted.",
         load: fromAny(["posted_charges_compare"], [UNIT]) },
-      { id: "finaid", label: "Financial aid expected (A260)", empty: "PropertyBoss printed Financial Aid Expected (A260) for 1/1/2025 to 12/13/2026 with headings only: no financial aid or subsidy lines.",
+      { id: "finaid", loadedEmpty: true, label: "Financial aid expected (A260)", empty: "PropertyBoss printed Financial Aid Expected (A260) for 1/1/2025 to 12/13/2026 with headings only: no financial aid or subsidy lines.",
         load: fromAny(["financial_aid"], [UNIT]) },
       { id: "workorders", label: "Work orders (A120)", note: "PropertyBoss Work Order Status, 1/1/2025 to 12/13/2026. Read-only list; maintenance requests are still paused. The report has no cost columns.", empty: "Needs the PropertyBoss Work Order Status (A120) export.",
         load: fromAny(["work_order_status"], [C("data.section", "Type"), C("data.work_order", "Work order"), C("data.entered", "Entered", "date"), C("data.scheduled", "Scheduled", "date"), UNIT, C("data.description", "Task", "wrap"), C("data.checklist", "Checklist"), C("data.assigned_to", "Assigned to"), C("data.status", "Status"), C("data.completed", "Completed", "date"), C("data.hours", "Hours", "num")]),
