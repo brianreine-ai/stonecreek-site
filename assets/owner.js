@@ -38,7 +38,7 @@
   // 1. Occupancy
   function occupancy() {
     var o = st.d.occupancy, s = sc(o);
-    var b = card("occ", "Occupancy", s ? "Stone Creek: " + s.occupied + " of " + s.total + " leased (" + pct(s.occupied, s.total) + ")" : "");
+    var b = card("occ", "Occupancy", s ? "Stone Creek apartments only, includes holdovers: " + s.occupied + " of " + s.total + " leased (" + pct(s.occupied, s.total) + ")" : "");
     o.forEach(function (p) {
       b.appendChild(el("h3", null, p.property));
       b.appendChild(el("div", "obig", p.occupied + " of " + p.total + " leased"));
@@ -62,7 +62,7 @@
       ul.appendChild(li("Owed by tenants", money(s.owed), s.owed_units + " units with a balance over $0"));
       ul.appendChild(li("Tenant credits (prepaid)", money(s.credits)));
       ul.appendChild(li("Net balance", money(Number(s.owed || 0) + Number(s.credits || 0))));
-      b.appendChild(ul); b.appendChild(src(s.source, s.as_of));
+      b.appendChild(ul); b.appendChild(el("p", "hint", "Source: PropertyBoss rent roll balances on current Stone Creek leases. Current tenants only; other properties such as Sugarmill are left out. The Delinquency page uses PropertyBoss Delinquent Rent (A511), which also counts past leases, accounts sent to collections and other properties, so it shows a larger total.")); b.appendChild(src(s.source, s.as_of));
     }
     r.filter(function (p) { return p !== s && (p.owed || p.scheduled); }).forEach(function (p) {
       b.appendChild(el("h3", null, p.property));

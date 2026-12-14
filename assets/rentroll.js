@@ -110,6 +110,8 @@
     k.appendChild(kpi("Deposits held", money(sum(occ, "deposit_held"))));
     k.appendChild(kpi("Net balance", money(sum(occ, "balance"))));
     k.appendChild(kpi("Vacant market rent", money(sum(vac, "market_rent"))));
+    var ppn = $("fprop") && $("fprop").value ? (($("fprop").selectedOptions[0] || {}).textContent || "") : "";
+    k.appendChild(kpi("Scope", /Stone Creek/i.test(ppn) ? "Stone Creek apartments only, includes holdovers (4 other PropertyBoss records left out)" : "Includes holdovers as occupied"));
   }
 
   function renderHead() {

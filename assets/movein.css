@@ -1,0 +1,22 @@
+/* Move-in checklist (preview) */
+.mi-steps { list-style: none; padding: 0; margin: 8px 0; }
+.mi-steps li { display: flex; gap: 8px; align-items: baseline; padding: 3px 0; border-bottom: 1px solid #eee; }
+.mi-dot { display: inline-block; min-width: 1.4em; text-align: center; font-weight: 700; }
+.mi-done .mi-dot { color: #1b7f3b; }
+.mi-todo .mi-dot { color: #999; }
+.mi-na .mi-dot { color: #777; }
+.mi-progress { font-weight: 600; }
+.mi-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px 14px; }
+.mi-grid label { display: block; font-weight: 600; font-size: .92em; }
+.mi-grid input, .mi-grid select, .mi-grid textarea { width: 100%; box-sizing: border-box; }
+.mi-grid .wide2 { grid-column: 1 / -1; }
+.mi-sec { margin-top: 14px; }
+.mi-sec h2 { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.mi-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.mi-letter { white-space: pre-wrap; border: 1px solid #ccc; padding: 12px; background: #fff; font-family: Georgia, serif; }
+.mi-check { display: flex; gap: 6px; align-items: center; }
+.mi-check input { width: auto; }
+details.mi-hist { margin-top: 14px; }
+@media print {
+  header, footer, #staffnav, .mi-actions, #back, .toolbar, .noprint { display: none !important; }
+}

@@ -26,6 +26,22 @@
       else { if (w) w.close(); if (o) o.textContent = j.error || "Could not open the PDF."; }
     });
   }
+  // PDF links: fetch a short-lived link, then show it as a normal link the staff member clicks (pop-ups are often blocked).
+  function pdfBtn(act, id, which, text) {
+    var b = el("button", "btn btn-ghost", text); b.type = "button";
+    b.addEventListener("click", function () {
+      b.disabled = true;
+      call({ action: "pdf", id: id, which: which }).then(function (j) {
+        b.disabled = false;
+        if (j.ok && j.url) {
+          var a = el("a", "btn btn-ghost", "Open " + text.replace(/ \(PDF\)$/, "") + " (new tab)"); a.href = j.url; a.target = "_blank"; a.rel = "noopener";
+          if (b.nextSibling) act.insertBefore(a, b.nextSibling); else act.appendChild(a);
+          b.hidden = true;
+        } else { b.textContent = j.error || "Could not open the PDF."; }
+      }, function () { b.disabled = false; });
+    });
+    act.appendChild(b);
+  }
   function unitText(u) { return S.unitLabel(u.building, u.unit_number) + " " + (u.floor_plan || "") + (u.status === "vacant" ? " (vacant)" : ""); }
   function unitById(id) { return st.units.filter(function (x) { return x.id === id; })[0]; }
   function plusYear(d) { var x = new Date(d + "T12:00:00"); x.setFullYear(x.getFullYear() + 1); x.setDate(x.getDate() - 1); return x.toISOString().slice(0, 10); }
@@ -132,6 +148,7 @@
       if (j.signing_url) showLink(j.signing_url);
       if (!j.ok) { msg("sendmsg", j.error || "Could not send.", "err"); return; }
       msg("sendmsg", delivery === "email" ? "Signing link emailed to " + j.emailed + "." : "Signing link ready. No email was sent.", "ok");
+      msg("formmsg", "Sent for signature. The lease is no longer a draft; its status is in the list below.", "ok");
       loadList();
     });
   }
@@ -150,7 +167,7 @@
   }
   function card(s) {
     var li = el("li", "item");
-    var top = el("div", "top"); top.appendChild(el("span", "name", (s.is_test ? "TEST  " : "") + s.signer_name + "  -  " + s.unit_label + (s.kind === "renewal" ? "  (renewal)" : ""))); top.appendChild(badge(s.status));
+    var top = el("div", "top"); top.appendChild(el("span", "name", (s.is_test && !/^TEST\b/i.test(s.signer_name || "") ? "TEST  " : "") + s.signer_name + "  -  " + s.unit_label + (s.kind === "renewal" ? "  (renewal)" : ""))); top.appendChild(badge(s.status));
     if (s.status === "signed" && s.countersigned_at) top.appendChild(el("span", "badge approved", "Countersigned"));
     li.appendChild(top);
     li.appendChild(el("div", "sub", S.money(s.monthly_rent) + " rent, " + S.money(s.security_deposit) + " deposit, " + S.day(s.start_date) + " to " + S.day(s.end_date) + ". Signer email: " + s.signer_email));
@@ -163,8 +180,8 @@
     li.appendChild(el("div", "sub", t.join("  |  ")));
     var act = el("div", "actions"), out = el("div", "hint");
     function btn(text, fn) { var b = el("button", "btn btn-ghost", text); b.type = "button"; b.addEventListener("click", function () { b.disabled = true; Promise.resolve(fn(out)).then(function () { b.disabled = false; }, function () { b.disabled = false; }); }); act.appendChild(b); }
-    if (s.status === "signed") btn("Signed copy (PDF)", function (o) { return openPdf(s.id, "signed", o); });
-    else btn("Draft PDF", function (o) { return openPdf(s.id, "draft", o); });
+    if (s.status === "signed") pdfBtn(act, s.id, "signed", "Signed copy (PDF)");
+    else pdfBtn(act, s.id, "draft", "Draft PDF");
     btn("Audit trail", function () { showAudit(s.id, s); });
     if (s.status === "draft") {
       btn("Edit draft", function () { editDraft(s); });
@@ -235,7 +252,16 @@
     $("rent").addEventListener("change", function () { if (!$("deposit").value) $("deposit").value = $("rent").value; });
     $("f").addEventListener("submit", save);
     $("clearf").addEventListener("click", clearForm);
-    $("preview").addEventListener("click", function () { if (st.editing) openPdf(st.editing, "draft"); });
+    $("preview").addEventListener("click", function () {
+      if (!st.editing) return;
+      var b = $("preview"); b.disabled = true;
+      call({ action: "pdf", id: st.editing, which: "draft" }).then(function (j) {
+        b.disabled = false;
+        var old = $("previewlink"); if (old) old.remove();
+        if (j.ok && j.url) { var a = el("a", "btn btn-ghost", "Open draft PDF (new tab)"); a.id = "previewlink"; a.href = j.url; a.target = "_blank"; a.rel = "noopener"; b.parentNode.appendChild(document.createTextNode(" ")); b.parentNode.appendChild(a); b.hidden = true; }
+        else msg("formmsg", j.error || "Could not open the PDF.", "err");
+      });
+    });
     $("sendemail").addEventListener("click", function () { send("email"); });
     $("sendlink").addEventListener("click", function () { send("link"); });
     $("linkcopy").addEventListener("click", function () { if (navigator.clipboard) navigator.clipboard.writeText($("linktext").textContent).then(function () { msg("sendmsg", "Link copied.", "ok"); }); });

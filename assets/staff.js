@@ -312,6 +312,20 @@
     if (row.is_preview && window.SCNav) { h.appendChild(document.createTextNode(" ")); h.appendChild(window.SCNav.pvBadge()); }
     wrap.appendChild(h);
     var sub = el("p", "lead", "Submitted " + when(row.created_at)); wrap.appendChild(sub);
+    // Test records from the preview site only: an admin can delete a preview application. Real applications are never deleted here.
+    if (kind === "application" && row.is_preview && state.role === "admin") {
+      var tdel = el("button", "btn btn-ghost", "Delete this TEST application"); tdel.type = "button"; tdel.id = "testdelete";
+      var tmsg = el("span", "msg");
+      tdel.addEventListener("click", function () {
+        if (!window.confirm("Delete preview application #" + row.application_no + " (" + row.full_name + ")? This cannot be undone.")) return;
+        tdel.disabled = true;
+        sb.from("applications").delete().eq("id", row.id).eq("is_preview", true).select("id").then(function (r) {
+          if (r.error || !r.data || !r.data.length) { tdel.disabled = false; tmsg.className = "msg err"; tmsg.textContent = "Not deleted."; return; }
+          location.hash = "#applications"; location.reload();
+        });
+      });
+      var tp = el("p"); tp.appendChild(tdel); tp.appendChild(tmsg); wrap.appendChild(tp);
+    }
 
     // status
     var sbx = el("div", "card");
@@ -370,6 +384,16 @@
     card.appendChild(dl);
     wrap.appendChild(card);
     if (kind === "application") wrap.appendChild(reviewCard(row));
+    if (kind === "application") {
+      // Move-in checklist (preview): open the applicant's checklist, or start one from this application.
+      var mc = el("p", "mi-applink");
+      sb.from("move_in_checklists").select("id").eq("application_id", row.id).limit(1).then(function (q) {
+        var a = el("a", "btn btn-ghost", q.data && q.data.length ? "Open move-in checklist" : "Start move-in checklist");
+        a.href = q.data && q.data.length ? "move-in/#c=" + q.data[0].id : "move-in/#new=1&app=" + row.id;
+        mc.appendChild(a);
+      }, function () { /* table not available */ });
+      wrap.appendChild(mc);
+    }
     if (kind === "maintenance") wrap.appendChild(workOrderCard(row));
 
     // photos
@@ -433,7 +457,7 @@
   // ---------- application review ----------
   var SCREEN = [["not_sent", "Not sent yet"], ["invited", "Sent to applicant (outside screening site)"], ["completed", "Screening done"], ["not_needed", "Not needed"]];
   var FEE = [["unpaid", "Not paid"], ["paid_office", "Paid at office"], ["paid_online", "Paid online"], ["waived", "Waived"]];
-  function selectOf(id, opts, val) { var s = el("select"); s.id = id; opts.forEach(function (o) { var x = el("option", null, o[1]); x.value = o[0]; s.appendChild(x); }); s.value = val == null ? "" : val; return s; }
+  function selectOf(id, opts, val) { var s = el("select"); s.id = id; opts.forEach(function (o) { var x = el("option", null, o[1]); x.value = o[0]; s.appendChild(x); }); if (val == null || val === "") { var b = el("option", null, "(not chosen)"); b.value = ""; s.insertBefore(b, s.firstChild); s.value = ""; } else s.value = val; return s; }
   function fieldOf(lbl, inp, hint) { var f = el("div", "field"); var l = el("label", null, lbl); l.htmlFor = inp.id; f.appendChild(l); f.appendChild(inp); if (hint) f.appendChild(el("span", "hint", hint)); return f; }
   function reviewCard(row) {
     var c = el("div", "card"); c.appendChild(el("h2", null, "Review"));
@@ -455,9 +479,9 @@
     var msg = el("div", "msg"); msg.setAttribute("aria-live", "polite");
     save.addEventListener("click", function () {
       save.disabled = true; msg.className = "msg"; msg.textContent = "Saving...";
-      sb.from("applications").update({ screening_status: scr.value, fee_status: fee.value, unit_type_pref: pref.value, move_in_date: mi.value || null, offered_unit_id: unit.value || null, decision_note: note.value.trim() || null }).eq("id", row.id).select("id").then(function (r) {
+      sb.from("applications").update({ screening_status: scr.value, fee_status: fee.value, unit_type_pref: pref.value || null, move_in_date: mi.value || null, offered_unit_id: unit.value || null, decision_note: note.value.trim() || null }).eq("id", row.id).select("id").then(function (r) {
         save.disabled = false;
-        if (r.error || !r.data || !r.data.length) { msg.className = "msg err"; msg.textContent = r.error && r.error.code === "22023" ? "That looks like an SSN or card number. Remove it." : "Not saved. You may not have permission."; return; }
+        if (r.error || !r.data || !r.data.length) { msg.className = "msg err"; msg.textContent = r.error && r.error.code === "22023" ? "That looks like an SSN or card number. Remove it." : r.error && r.error.code === "23514" ? "Not saved. One of the choices is not allowed; check the floor plan wanted and fee." : "Not saved. You may not have permission."; return; }
         msg.className = "msg ok"; msg.textContent = "Saved."; loadList();
       });
     });

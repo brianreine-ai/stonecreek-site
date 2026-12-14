@@ -4,6 +4,11 @@
   "use strict";
   var SC = window.SC, $ = SC.$, el = SC.el;
   var WAIT = "Waiting on PropertyBoss export";
+  function leaseStatusText(x) {
+    var L = { draft: "Draft", sent: "Sent, not opened", viewed: "Opened by signer", signed: "Signed", declined: "Declined", canceled: "Canceled" };
+    if (x.status === "signed" && x.countersigned_at) return "Signed and countersigned";
+    return L[x.status] || x.status;
+  }
   function card(title, id) { var c = el("section", "card ud"); if (id) c.id = id; c.appendChild(el("h2", null, title)); $("udbody").appendChild(c); return c; }
   function waitBox(c, what) { var b = el("div", "box info"); b.appendChild(el("strong", null, WAIT + ". ")); b.appendChild(document.createTextNode(what)); c.appendChild(b); }
   function tbl(c, cols, rows, sumKey) {
@@ -42,6 +47,27 @@
                 ["Market rent", u.market_rent != null ? SC.money(u.market_rent) : ""], ["Lease", cur ? SC.day(cur.start_date) + " to " + SC.day(cur.end_date) : "No current lease"],
                 ["Lease rent", cur && cur.lease_rent != null ? SC.money(cur.lease_rent) : ""], ["Deposit held", cur && cur.deposit_held != null ? SC.money(cur.deposit_held) : ""],
                 ["Balance", cur && cur.balance != null ? SC.money(cur.balance) + (Number(cur.balance) < 0 ? " (prepaid credit)" : "") + (cur.balance_as_of ? " (as of " + SC.day(cur.balance_as_of) + ")" : "") : ""], ["Notes", u.notes]]);
+    // Website leases: countersigned lease, and move-in recorded on the move-in checklist. Shown here; PropertyBoss data is not changed.
+    if (["admin", "manager"].indexOf(role) >= 0) {
+      var wp = el("p"); var wb = el("a", "btn btn-primary", u.status === "vacant" ? "Write a lease for this unit" : "Write a renewal for this unit");
+      wb.id = "writelease-top"; wb.href = "../leases/#write=" + u.id + (u.status === "vacant" ? "" : "&renewal=1"); wp.appendChild(wb); top.appendChild(wp);
+      var ws = el("div", "hint", ""); ws.id = "website-lease"; top.appendChild(ws);
+      Promise.all([
+        SC.sb.from("lease_drafts").select("id,signer_name,status,start_date,end_date,monthly_rent,security_deposit,countersigned_at,is_test,kind").eq("unit_id", u.id).eq("status", "signed").not("countersigned_at", "is", null).order("countersigned_at", { ascending: false }),
+        SC.sb.from("move_in_checklists").select("id,ref,applicant_name,status,lease_draft_id,keys_given_on,target_move_in").eq("unit_id", u.id)
+      ]).then(function (a) {
+        var ls = (a[0].data || []), cs = (a[1].data || []);
+        if (!ls.length && !cs.length) { ws.remove(); return; }
+        ls.forEach(function (L) {
+          var mi = cs.filter(function (c) { return c.status === "moved_in" && (!c.lease_draft_id || c.lease_draft_id === L.id); })[0];
+          var line = (L.is_test ? "TEST lease (does not change occupancy): " : "Website lease: ") + L.signer_name + ", " + SC.day(L.start_date) + " to " + SC.day(L.end_date) + ", signed and countersigned " + SC.when(L.countersigned_at) + ". ";
+          line += L.is_test ? "" : mi ? "Move-in recorded on checklist M-" + mi.ref + ": lease active, unit occupied on the website (PropertyBoss updates on its next rent roll)." : "Move-in not recorded yet. Record it on the move-in checklist to activate the lease and occupancy on the website.";
+          ws.appendChild(el("p", null, line));
+        });
+        if (!ls.length && cs.length) ws.appendChild(el("p", null, cs.length + " move-in checklist(s) for this unit; no countersigned website lease yet."));
+        var ml = el("a", null, "Open move-in checklist"); ml.href = "../move-in/#unit=" + u.id; ws.appendChild(ml);
+      });
+    }
     // residents
     var rc = card("Residents and contacts");
     if (!d.can_contact) rc.appendChild(el("p", "hint", "Phones and emails are shown to the office manager and admins."));
@@ -67,6 +93,8 @@
                [function (h) { return h.data.lease_end; }, "Lease end", "date"], [function (h) { return h.data.lease_rent; }, "Rent", "money"], [function (h) { return h.data.balance; }, "Balance", "money"],
                [function (h) { return h.data.deposits_held; }, "Deposits", "money"], [function (h) { return [(h.data.month || h.data.group_month) && /expirations/.test(h.kind) ? "report month " + (h.data.month || h.data.group_month) : "", h.data.renewal_date ? "renewal " + SC.day(h.data.renewal_date) : h.data.planned_move_out ? "planned move-out " + SC.day(h.data.planned_move_out) : (h.data.vacant ? "vacant" : "")].filter(Boolean).join(", "); }, "Note"]], hist);
     } else if (!(d.leases || []).length) waitBox(lh, "Needs the PropertyBoss lease history export.");
+    var exp = (d.history || []).filter(function (h) { return /expirations/.test(h.kind) && h.resident; });
+    if (u.status === "vacant" && exp.length) lh.appendChild(el("p", "hint", "This unit is vacant now (rent roll and current lease listing). The Lease expirations (A140) rows above list the lease that was scheduled to end later; PropertyBoss still prints the former lease there. It is not a current lease."));
     // this month's account (A152) and what is owed (A510 / A180)
     var acc = newest(d.history || [], "lease_account_status");
     var dq = newest(d.history || [], "delinquents_prepaids");
@@ -164,25 +192,30 @@
       var wa = el("p"); var wl = el("a", "btn btn-ghost", d.unit.status === "vacant" ? "Write a lease for this unit" : "Write a renewal for this unit");
       wl.href = "../leases/#write=" + d.unit.id + (d.unit.status === "vacant" ? "" : "&renewal=1"); wa.appendChild(wl); wc.appendChild(wa);
       var wl2 = el("div", "hint", "Loading..."); wc.appendChild(wl2);
-      SC.sb.from("lease_drafts").select("id, kind, signer_name, status, start_date, end_date, monthly_rent, signed_pdf_path, draft_pdf_path, is_test, created_at").eq("unit_id", d.unit.id).order("created_at", { ascending: false }).then(function (q) {
+      SC.sb.from("lease_drafts").select("id, kind, signer_name, status, start_date, end_date, monthly_rent, signed_pdf_path, draft_pdf_path, is_test, created_at, countersigned_at").eq("unit_id", d.unit.id).order("created_at", { ascending: false }).then(function (q) {
         wl2.textContent = "";
         if (q.error) { wl2.textContent = "Could not load written leases."; return; }
         if (!q.data.length) { wl2.textContent = "None yet."; return; }
         q.data.forEach(function (x) {
           var row = el("p");
-          row.appendChild(document.createTextNode((x.is_test ? "TEST " : "") + (x.kind === "renewal" ? "Renewal" : "New lease") + " - " + x.signer_name + " - " + SC.day(x.start_date) + " to " + SC.day(x.end_date) + " - " + x.status + "  "));
-          var ob = el("button", "btn btn-ghost", x.signed_pdf_path ? "Open signed copy" : "Open draft PDF"); ob.type = "button";
+          row.appendChild(document.createTextNode((x.is_test && !/^TEST\b/i.test(x.signer_name || "") ? "TEST " : "") + (x.kind === "renewal" ? "Renewal" : "New lease") + " - " + x.signer_name + " - " + SC.day(x.start_date) + " to " + SC.day(x.end_date) + " - " + leaseStatusText(x) + "  "));
+          var ptxt = x.signed_pdf_path ? "Open signed copy" : "Open draft PDF";
+          var ob = el("button", "btn btn-ghost", ptxt); ob.type = "button";
           ob.addEventListener("click", function () {
-            var w = window.open("", "_blank");
+            ob.disabled = true;
             SC.sb.auth.getSession().then(function (ss) {
               return fetch(SC.config.FUNCTIONS_URL + "/lease-office", { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + ss.data.session.access_token, apikey: SC.config.SUPABASE_PUBLISHABLE_KEY }, body: JSON.stringify({ action: "pdf", id: x.id, which: x.signed_pdf_path ? "signed" : "draft" }) }).then(function (rr) { return rr.json(); });
-            }).then(function (j) { if (j.url) { if (w) { w.opener = null; w.location = j.url; } else location.href = j.url; } else { if (w) w.close(); alert(j.error || "Could not open the PDF."); } });
+            }).then(function (j) {
+              ob.disabled = false;
+              if (j.url) { var a = el("a", null, ptxt + " (new tab)"); a.href = j.url; a.target = "_blank"; a.rel = "noopener"; row.replaceChild(a, ob); } else ob.textContent = j.error || "Could not open the PDF.";
+            }, function () { ob.disabled = false; });
           });
           row.appendChild(ob);
           var al = el("a", null, " Audit trail"); al.href = "../leases/#audit=" + x.id; row.appendChild(al);
           wl2.appendChild(row);
         });
       });
+      var mp = el("p"); var ma = el("a", "btn btn-ghost", "Move-in checklists for this unit"); ma.href = "../move-in/#unit=" + d.unit.id; mp.appendChild(ma); wc.appendChild(mp);
     }
     if (d.documents) { var dc = card("Lease files"); if (d.documents.length) tbl(dc, [["kind", "Kind"], ["file_name", "File", "wrap"], ["uploaded_at", "Added", "date"]], d.documents); else dc.appendChild(el("p", "hint", "No signed lease file on record yet.")); }
   }
