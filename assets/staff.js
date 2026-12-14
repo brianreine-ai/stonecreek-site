@@ -80,6 +80,15 @@
     fetch(C.FUNCTIONS_URL + "/staff-reset", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: em }) })
       .then(done, function () { m.textContent = "Could not send right now. Please try again in a minute, or call the office."; });
   });
+  if ($("magiclink")) $("magiclink").addEventListener("click", function () {
+    var em = $("email").value.trim();
+    var m = $("magicmsg"); m.hidden = false;
+    if (!em) { m.textContent = "Type your email above first, then tap this again."; return; }
+    m.textContent = "Sending...";
+    var done = function () { m.textContent = "If that email is a staff login, a sign-in link is on its way. Check your inbox (and junk mail). It works once, for 1 hour. No password is needed."; };
+    fetch(C.FUNCTIONS_URL + "/staff-magic", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: em }) })
+      .then(done, function () { m.textContent = "Could not send right now. Please try again in a minute, or call the office."; });
+  });
   $("recoverform").addEventListener("submit", function (ev) {
     ev.preventDefault(); err("recovererr", "");
     sb.auth.updateUser({ password: $("newpw").value }).then(function (r) {
