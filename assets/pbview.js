@@ -63,7 +63,7 @@
   // every saved report of a kind (e.g. the one-day and the since-2025 Activity Consolidation), newest period first
   function fromAllReports(kind, cols, xform) {
     return function () {
-      return SC.sb.from("pb_reports").select("*").eq("kind", kind).order("period_start", { ascending: false }).then(function (r) {
+      return SC.sb.from("pb_reports").select("*").eq("kind", kind).eq("status", "parsed").order("period_start", { ascending: false }).then(function (r) {
         if (r.error) throw r.error;
         var reps = r.data || [];
         if (!reps.length) return { rows: [], cols: cols, rep: null };
@@ -225,7 +225,7 @@
       empty: "No reports imported yet.",
       load: function () {
         return table("pb_reports", "id,code,kind,title,file_name,as_of,period_start,period_end,audience,status,row_count,checks,loaded_at", "as_of").then(function (rs) {
-          rs = rs.filter(function (r) { return r.audience === audience; });
+          rs = rs.filter(function (r) { return r.audience === audience && r.status === "parsed"; });   // ignored/blank prints (status raw) are not listed
           var rows = rs.map(function (r) {
             var ck = r.checks || [], bad = ck.filter(function (c) { return !c[1]; }).length;
             return { data: { code: r.code, kind: r.kind, title: r.title, file: r.file_name, as_of: r.as_of, rows: r.row_count, status: r.status,
@@ -318,6 +318,9 @@
         kpis: function (res) { var v = res.rows.filter(function (r) { return r.data.vacant; }).length, n = res.rows.length; kpis([["Units", String(n)], ["Occupied", String(n - v)], ["Vacant", String(v)], ["Occupancy", n ? Math.round((n - v) * 1000 / n) / 10 + "%" : ""]]); } },
       { id: "vacant", label: "Vacant units", empty: "Needs the PropertyBoss Community Vacancy (A135) export.",
         load: fromLatest("vacancy", [UNIT, C("data.ready_status", "Ready?"), C("data.available_date", "Available", "date"), C("data.monthly_rate", "Rent", "money"), C("data.security_deposit", "Security deposit", "money"), C("data.attrs", "Unit", "wrap")]) },
+      { id: "avail", label: "Available and on notice (A130)", note: "PropertyBoss Unit Availability and Pre-Leased, as of 12/13/2026. Date is the vacant-since date, or the move-out date for units on notice.", empty: "Needs the PropertyBoss Unit Availability (A130) export.",
+        load: fromAny(["unit_availability"], [C("data.section", "Status"), UNIT, C("data.unit_type", "Type"), C("data.market_rent", "Market rent", "money"), C("data.date", "Vacant since / move-out", "date"), C("data.days_vacant", "Days", "num"), C("data.make_ready_open_count", "Make-ready steps open", "num"), C("data.comments", "Comments", "wrap")]),
+        kpis: function (res) { var v = res.rows.filter(function (r) { return /Vacant/.test(r.data.section); }).length; kpis([["Vacant", String(v)], ["On notice", String(res.rows.length - v)], ["Market rent", SC.money(sum(res.rows, "data.market_rent"))]]); } },
       { id: "status", label: "Community status", empty: "Needs the PropertyBoss Community Status Summary (A450) export.",
         load: fromLatest("community_status", [C("data.section", "Section"), C("data.metric", "Measure"), C("data.value", "Value"), C("data.pct", "Percent / note"), C("data.detail", "Detail", "wrap")]) }
     ] },
@@ -373,6 +376,8 @@
       { id: "workorders", label: "Work orders (A120)", note: "PropertyBoss Work Order Status, 1/1/2025 to 12/13/2026. Read-only list; maintenance requests are still paused. The report has no cost columns.", empty: "Needs the PropertyBoss Work Order Status (A120) export.",
         load: fromAny(["work_order_status"], [C("data.section", "Type"), C("data.work_order", "Work order"), C("data.entered", "Entered", "date"), C("data.scheduled", "Scheduled", "date"), UNIT, C("data.description", "Task", "wrap"), C("data.checklist", "Checklist"), C("data.assigned_to", "Assigned to"), C("data.status", "Status"), C("data.completed", "Completed", "date"), C("data.hours", "Hours", "num")]),
         kpis: function (res) { var done = res.rows.filter(function (r) { return /^Complet/.test(r.data.status || ""); }).length; kpis([["Work orders", String(res.rows.length)], ["Inspections", String(res.rows.filter(function (r) { return r.data.section === "Inspections"; }).length)], ["Open / pending", String(res.rows.length - done)], ["Completed", String(done)]]); } },
+      { id: "wocomplete", label: "Work order completion (A125)", note: "PropertyBoss Work Order Completion summary, 1/1/2025 to 12/13/2026. Counts only; the report has no cost columns. PropertyBoss's own ending backlog (1,583) is 1 less than starting + new - completed (1,584).", empty: "Needs the PropertyBoss Work Order Completion (A125) export.",
+        load: fromAny(["work_order_completion"], [C("data.category", "Category"), C("data.starting_backlog", "Starting backlog", "num"), C("data.new", "New", "num"), C("data.completed", "Completed", "num"), C("data.ending_backlog", "Ending backlog", "num"), C("data.manhours_completed", "Manhours", "num"), C("data.within_24h", "<= 24 h", "num"), C("data.within_48h", "<= 48 h", "num"), C("data.within_7d", "<= 7 days", "num"), C("data.over_7d", "> 7 days", "num")]) },
       library("staff")
     ] },
     books: { owner: true, tabs: [
