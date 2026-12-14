@@ -271,7 +271,7 @@
   var ACT_RN = [UNIT, C("resident", "Tenant"), C("data.d1", "Lease start", "date"), C("data.d2", "Prior end", "date"), C("data.d3", "New end", "date"), C("data.deposits_held", "Deposits held", "money"), C("data.balance", "Balance", "money")];
   var PAGES = {
     receipts: { owner: false, tabs: [
-      { id: "receipts", label: "Receipts by unit", empty: "Needs the PropertyBoss receipts / payment register export.",
+      { id: "receipts", label: "Receipts by unit", note: "Needs a PropertyBoss receipts list by unit (payment register). The loaded B525 deposit batches and B320 receipts by charge are totals per deposit or per charge, with no unit on each line, so they cannot fill this list; see the Deposit batches and Receipts by charge tabs.", empty: "Not loaded yet: needs a PropertyBoss receipts list by unit (payment register). Deposit batches (B525) and receipts by charge (B320) are loaded on the other tabs, but they have no unit on each line.",
         load: function () {
           return table("pb_receipts", "unit_id,unit_text,received_date,method,charge_applied,deposit_number,amount", "received_date").then(function (rows) {
             rows = rows.map(function (r) { return { unit_id: r.unit_id, unit_key: r.unit_text, data: r }; });
@@ -332,9 +332,26 @@
       { id: "history", label: "Lease history", empty: "Needs the PropertyBoss lease history (past leases) export.", load: fromKind("lease_history") }
     ] },
     occupancy: { owner: false, tabs: [
-      { id: "occupancy", label: "Occupancy", note: "PropertyBoss Suite Occupancy (A310), newest print. Here 'vacant' means no unexpired lease, so holdover leases past their end date count as vacant. On the 12/13/2026 print, 44 show vacant: 37 are holdovers still billed and 7 have no lease (so 187 occupied, 7 vacant).", empty: "Needs the PropertyBoss Suite Occupancy (A310) export.",
-        load: fromLatest("occupancy", [UNIT, C("data.vacant", "Vacant", "bool"), C("resident", "Resident"), C("data.lease_start", "Lease start", "date"), C("data.lease_end", "Lease end", "date"), C("data.held_for", "Held for")]),
-        kpis: function (res) { var v = res.rows.filter(function (r) { return r.data.vacant; }).length, n = res.rows.length; kpis([["Units", String(n)], ["Occupied", String(n - v)], ["Vacant", String(v)], ["Occupancy", n ? Math.round((n - v) * 1000 / n) / 10 + "%" : ""]]); } },
+      { id: "occupancy", label: "Occupancy", note: "The totals above the table cover all PropertyBoss records (Stone Creek apartments plus Sugarmill, 606 Cold Water Creek, Frank Pichon and Sawmill Rd). Holdovers (lease past its end date, tenant still living there and billed) count as occupied, the same way PropertyBoss's rent roll, Tenants, Rent roll and Owner view count them; 'Unexpired leases only' is the A310 'not vacant' count. Tenants, Rent roll and Owner view default to Stone Creek apartments only, which leaves out the 4 other records. PropertyBoss Suite Occupancy (A310), newest print. Here 'vacant' means no unexpired lease, so holdover leases past their end date count as vacant. On the 12/13/2026 print, 194 rows (190 Stone Creek plus Sugarmill, 606 Cold Water Creek, Frank Pichon and Sawmill Rd); 44 show vacant: 37 Stone Creek holdovers still living there, 5 Stone Creek units with no one living there, and Frank Pichon and Sawmill Rd.", empty: "Needs the PropertyBoss Suite Occupancy (A310) export.",
+        load: function () { return fromLatest("occupancy", [UNIT, C("data.vacant", "Vacant", "bool"), C("resident", "Resident"), C("data.lease_start", "Lease start", "date"), C("data.lease_end", "Lease end", "date"), C("data.held_for", "Held for")])().then(function (res) {
+          // Tag each row with the unit's property and current rent-roll status, so holdovers (A310 'vacant' = no unexpired lease) can be told from truly vacant units.
+          return SC.sb.from("units").select("id,status,property_id,properties(name)").then(function (u) {
+            var m = {}; (u.data || []).forEach(function (x) { m[x.id] = x; });
+            res.rows.forEach(function (r) { var x = m[r.unit_id]; r._status = x ? x.status : null; r._prop = x && x.properties ? x.properties.name : null; });
+            return res;
+          });
+        }); },
+        kpis: function (res) {
+          var all = res.rows, n = all.length;
+          var occAll = all.filter(function (r) { return !r.data.vacant || r._status === "occupied"; }).length;
+          var unexp = all.filter(function (r) { return !r.data.vacant; }).length;
+          var holdAll = all.filter(function (r) { return r.data.vacant && r._status === "occupied"; }).length;
+          var sc = all.filter(function (r) { return r._prop === "Stone Creek Apartments"; });
+          var occSc = sc.filter(function (r) { return !r.data.vacant || r._status === "occupied"; }).length;
+          var pct = function (a, b) { return b ? Math.round(a * 1000 / b) / 10 + "%" : ""; };
+          kpis([["All PropertyBoss records", String(n)], ["Occupied, includes holdovers", occAll + " (" + pct(occAll, n) + ")"], ["Vacant", String(n - occAll)],
+                ["Holdovers counted as occupied", String(holdAll)], ["Unexpired leases only", String(unexp)],
+                ["Stone Creek apartments only", sc.length ? occSc + " of " + sc.length + " occupied (" + pct(occSc, sc.length) + ")" : ""]]); } },
       { id: "vacant", label: "Vacant units", empty: "Needs the PropertyBoss Community Vacancy (A135) export.",
         load: fromLatest("vacancy", [UNIT, C("data.ready_status", "Ready?"), C("data.available_date", "Available", "date"), C("data.monthly_rate", "Rent", "money"), C("data.security_deposit", "Security deposit", "money"), C("data.attrs", "Unit", "wrap")]) },
       { id: "avail", label: "Available and on notice (A130)", note: "PropertyBoss Unit Availability and Pre-Leased, as of 12/13/2026. Date is the vacant-since date, or the move-out date for units on notice.", empty: "Needs the PropertyBoss Unit Availability (A130) export.",
@@ -355,7 +372,7 @@
         load: fromLatest("community_status", [C("data.section", "Section"), C("data.metric", "Measure"), C("data.value", "Value"), C("data.pct", "Percent / note"), C("data.detail", "Detail", "wrap")]) }
     ] },
     delinquency: { owner: false, tabs: [
-      { id: "delinq", label: "Delinquent rent (A511)", note: "Rent owed past due, by tenant, with the age of the debt.", empty: "Needs the PropertyBoss Delinquent Rent (A511) export.",
+      { id: "delinq", label: "Delinquent rent (A511)", note: "Source: PropertyBoss Delinquent Rent (A511), 12/13/2026. All accounts with rent past due, including past leases, accounts sent to collections and other properties, so it includes former tenants and accounts sent to collections. It is larger than the Owner view and Tenants figures. Owner view and Tenants use current Stone Creek lease balances on the rent roll: Owner view adds only balances over $0 (58 units), Tenants nets prepaid credits against what is owed.", empty: "Needs the PropertyBoss Delinquent Rent (A511) export.",
         load: fromAny(["delinquents"], DELQ), kpis: function (res) { kpis([["Accounts", String(res.rows.length)], ["Rent owed", SC.money(sum(res.rows, "data.total"))], ["0-30", SC.money(sum(res.rows, "data.b30"))], ["31-60", SC.money(sum(res.rows, "data.b60"))], ["61-90", SC.money(sum(res.rows, "data.b90"))], ["Over 90", SC.money(sum(res.rows, "data.b90plus"))]]); } },
       { id: "delinqpre", label: "Delinquents and prepaids (A510)", note: "Everyone who owes money (current, past, collections) and everyone who has paid ahead.", empty: "Needs the PropertyBoss Delinquents and Prepaids (A510) export.",
         load: fromAny(["delinquents_prepaids"], DELQP), kpis: function (res) { var owed = 0, pre = 0; res.rows.forEach(function (r) { var t = Number(r.data.b30 || 0) + Number(r.data.b60 || 0) + Number(r.data.b90 || 0) + Number(r.data.b90plus || 0); owed += t; pre += Number(r.data.prepaid) || 0; }); kpis([["Accounts", String(res.rows.length)], ["Owed", SC.money(owed)], ["Prepaid", SC.money(pre)], ["Net", SC.money(owed + pre)]]); } },

@@ -75,6 +75,8 @@
     k.appendChild(kpi("Rent / month", S.money(sum(occ, "lease_rent"))));
     k.appendChild(kpi("Deposits held", S.money(sum(occ, "deposit_held"))));
     k.appendChild(kpi("Net balance", S.money(sum(occ, "balance"))));
+    var scOnly = $("fprop").value && /Stone Creek/i.test(($("fprop").selectedOptions[0] || {}).textContent || "");
+    k.appendChild(kpi("Scope", scOnly ? "Stone Creek apartments only (other properties left out)" : "Selected properties"));
     k.appendChild(kpi("Complete records", (occ.length - nocore) + " of " + occ.length));
     k.appendChild(kpi("With lease file", (occ.length - occ.filter(function (r) { return (r.gaps || []).indexOf("lease file") >= 0; }).length) + " of " + occ.length));
   }
@@ -151,7 +153,7 @@
         var sc = Object.keys(seen).filter(function (id) { return /Stone Creek/i.test(seen[id]); })[0]; if (sc) ps.value = sc;
       }
       var src = state.rows.filter(function (x) { return x.balance_as_of; })[0];
-      $("source").textContent = src ? "Balances as of " + S.day(src.balance_as_of) + " (PropertyBoss)." : "";
+      $("source").textContent = (src ? "Balances as of " + S.day(src.balance_as_of) + " (PropertyBoss rent roll). " : "") + "Net balance adds current lease balances, so prepaid credits reduce it. Current tenants only, net of prepaid credits. The rent roll for all properties is $2,600.00 higher because Sugarmill is left out here. Owner view adds only balances over $0 (current tenants only). Delinquency uses PropertyBoss Delinquent Rent (A511), which also counts past leases, collections and other properties.";
       renderKpis(); renderHead(); renderBody();
     });
   }
