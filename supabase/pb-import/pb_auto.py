@@ -401,7 +401,7 @@ def run(target, out_dir, check, prop=SC, index=None):
     seen = set(); uniq = []; sig_seen = {}
     for R in reps:
         if R.sha in seen: continue
-        sig = hsh(R.code, R.kind, R.as_of, json.dumps(R.parsed, sort_keys=True, default=str), json.dumps(sorted(json.dumps(r["data"], sort_keys=True, default=str) for r in R.rows))) if R.rows else None
+        sig = hsh(R.code, R.kind, R.as_of, json.dumps(R.parsed, sort_keys=True, default=str), json.dumps(sorted(json.dumps(r["data"], sort_keys=True, default=str) for r in R.rows))) if R.rows else (hsh(R.code, R.kind, R.as_of, "empty", json.dumps(R.parsed, sort_keys=True, default=str), json.dumps(getattr(R, "checks", None), sort_keys=True, default=str)) if R.status == "parsed" and R.code in ("A241", "A260", "A421") else None)   # batch 13: identical empty prints
         if sig and sig in sig_seen:
             for sm in summary:
                 if sm["sha256"] == R.sha: sm["duplicate_of"] = sig_seen[sig]

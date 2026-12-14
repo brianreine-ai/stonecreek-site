@@ -1664,3 +1664,193 @@ def parse_a190(text):
     return p
 DETECT2.append(("A190", r"Late Payment Report", parse_a190))
 
+
+
+# ================================================================ batch 13: A241, A260, A421 (empty), A310 Suite Occupancy, A311 Units Held by Type, A312 Snapshot, A420 Scheduled Charges
+D13 = r"\d{1,2}/\d{1,2}/\d{4}"
+M13 = r"\(?-?\$[\d,]+\.\d\d\)?|--"
+HDR13 = r"Page \d+ of|Release 10|Phone: |Fax: |Slidell, LA 70458\s*$|^\s+400 Joseph Street\s*$|Stone Creek Apartments\s*$|^\s+A\d{3}\s*$|As of \d|\d+/\d+/\d{4} \d\d:\d\d\s*$"
+def _printed13(text):
+    m = re.search(r"(\d{1,2}/\d{1,2}/\d{4}) \d\d:\d\d", text[:3000]); return pdate(m.group(1)) if m else None
+def _bld13(name):
+    name = name.replace("Strteet", "Street").strip()
+    m = re.match(r"(\d{3,4}) Joseph Street$", name)
+    if m: return m.group(1), name
+    if name.startswith("Building 10"): return "1000", name
+    return OTHER_PROPS.get(name.lower(), name), name
+def _uk13(bld, u):
+    u = u.strip()
+    if u == "DummyUnit" or bld in OTHER_PROPS.values(): return bld
+    m = re.match(r"(\d{1,4})(?: Joseph|$)", u)
+    if m: return ukey(bld, m.group(1))
+    return u
+def _empty13(code, kind, title, rx_body_head):
+    def f(text):
+        p = Parsed(kind, code, title); B.header_dates(text, p)
+        m = re.search(r"(" + D13 + r")\s*(?:-|thru|Thru)\s*(" + D13 + r")", text[:3000])
+        if m: p.period_start, p.period_end = pdate(m.group(1)), pdate(m.group(2))
+        p.as_of = _printed13(text) or p.period_end
+        body = [l for l in text.split("\n") if l.strip() and not re.search(HDR13 + "|" + rx_body_head + r"|^400 Joseph Street\s*$|thru|This Period|Last Period|^\s*\d+/\d+/\d{4} - \d+/\d+/\d{4}\s*$", l)]
+        p.parsed = {"rows": len(body)}
+        p.check("report is empty (no data lines)", 0, len(body))
+        p.notes.append("empty report: PropertyBoss printed headings only (%s - %s)" % (p.period_start, p.period_end))
+        return p
+    return f
+parse_a241 = _empty13("A241", "lease_options", "Lease Options Expiration", r"Lease Options Expiration")
+parse_a260 = _empty13("A260", "financial_aid", "Financial Aid Expected", r"Financial Aid Expected|^\s*Date\s+Cleared|^Expected\s+Transaction")
+parse_a421 = _empty13("A421", "posted_charges_compare", "Posted Charges Comparison", r"Posted Charges Comparison")
+DETECT2.append(("A241", r"Lease Options Expiration", parse_a241))
+DETECT2.append(("A260", r"Financial Aid Expected", parse_a260))
+DETECT2.append(("A421", r"Posted Charges Comparison", parse_a421))
+
+def parse_a310(text):
+    p = Parsed("suite_occupancy", "A310", "Suite Occupancy"); B.header_dates(text, p)
+    m = re.search(r"As of (" + D13 + ")", text[:3000]); p.as_of = pdate(m.group(1)) if m else p.as_of
+    p.period_start = p.period_end = None
+    bld = prop = None; last = None
+    for pg in pages(text):
+        for ln in pg.split("\n"):
+            s = ln.rstrip()
+            if not s.strip() or re.search(HDR13 + r"|Suite Occupancy|^\s+Unit Gender|^Suite\s+Unit", s): continue
+            if re.match(r"^\s*Summary for All Units", s): break
+            if not s.startswith(" "):
+                bld, prop = _bld13(s); continue
+            m = re.match(r"^\s{4,12}(\S+(?: Joseph Street, Slidell, LA \d+)?)\s{2,}(.*)$", s)
+            if m and prop and not re.match(r"^\s{20,}", s):
+                rest = m.group(2).strip(); uk = _uk13(bld, m.group(1))
+                if rest == "vacant": last = {"property": prop, "unit_key": uk, "unit_text": m.group(1), "status": "vacant", "resident": None, "lease_start": None, "lease_end": None}
+                else:
+                    mm = re.match(r"^(.*?)\s+(\d\d/\d\d/\d{4})\s*-\s*(\d\d/\d\d/\d{4})?\s*(.*)$", rest)
+                    last = {"property": prop, "unit_key": uk, "unit_text": m.group(1), "status": "current lease", "resident": mm.group(1).strip() if mm else rest,
+                            "lease_start": pdate(mm.group(2)) if mm else None, "lease_end": pdate(mm.group(3)) if mm and mm.group(3) else None, "held": (mm.group(4).strip() or None) if mm else None}
+                p.rows.append(last); continue
+            mm = re.match(r"^\s{20,}(\d\d/\d\d/\d{4})\s*$", s)
+            if mm and last and last["lease_end"] is None: last["lease_end"] = pdate(mm.group(1)); continue
+            p.notes.append("unparsed: " + s.strip()[:50])
+    occ = sum(1 for r in p.rows if r["status"] != "vacant")
+    exp = sum(1 for r in p.rows if r["status"] == "vacant")
+    p.parsed = {"rows": len(p.rows), "units": len(p.rows), "with_current_lease": occ, "vacant": exp}
+    p.check("every lease line has start and end dates", 0, sum(1 for r in p.rows if r["status"] != "vacant" and not (r["lease_start"] and r["lease_end"])))
+    p.check("rows without a unit", 0, sum(1 for r in p.rows if not r["unit_key"]))
+    p.check("no duplicate units", len(p.rows), len({r["unit_key"] for r in p.rows}))
+    p.notes.append("'vacant' here means no unexpired lease: holdover leases past their end date show as vacant. The printed summary covers only the last property, so it is not used.")
+    return p
+# A310 keeps the original pb_pdf.parse_a310 (kind "occupancy", same rows), so the existing Occupancy tab and unit history pick it up. parse_a310 above is kept for reference only.
+
+def parse_a311(text):
+    p = Parsed("units_held_by_type", "A311", "Units Reserved / Held by Unit Type"); B.header_dates(text, p)
+    m = re.search(r"As of (" + D13 + ")", text[:3000]); p.as_of = pdate(m.group(1)) if m else p.as_of
+    p.period_start = p.period_end = None
+    prop = None; since = []; ptot = {}
+    num = r"(\d+)"
+    for pg in pages(text):
+        for ln in pg.split("\n"):
+            s = ln.rstrip()
+            if not s.strip() or re.search(HDR13 + r"|Units Reserved / Held|Specific Units Held|^\s+Unit Type\s+Count", s): continue
+            m = re.match(r"^Property Totals\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*$", s)
+            if m:
+                v = [int(x) for x in m.groups()]; rows = [r for r in p.rows if r["property"] == prop]
+                p.check("%s property total count" % prop, v[0], sum(r["count"] for r in rows)); p.check("%s property total occupied" % prop, v[4], sum(r["total"] for r in rows)); continue
+            m = re.match(r"^\s+Totals\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)", s)
+            if m: continue
+            if not s.startswith(" "): _, prop = _bld13(s); continue
+            m = re.match(r"^\s+(\S.*?)?\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*$", s)
+            if m and prop:
+                p.rows.append({"property": prop, "unit_type": (m.group(1) or "").strip() or "(no type)", "count": int(m.group(2)), "males": int(m.group(3)), "females": int(m.group(4)), "unknown": int(m.group(5)), "total": int(m.group(6))}); continue
+            p.notes.append("unparsed: " + s.strip()[:50])
+    p.parsed = {"rows": len(p.rows), "units": sum(r["count"] for r in p.rows), "occupied": sum(r["total"] for r in p.rows), "properties": len({r["property"] for r in p.rows})}
+    p.notes.append("'Total' = units with a current (unexpired) lease, as in A310; nothing is held by unit type.")
+    return p
+DETECT2.append(("A311", r"Units Reserved / Held by Unit Type", parse_a311))
+
+def parse_a312(text):
+    p = Parsed("suite_snapshot", "A312", "Suite Occupancy Snapshot"); B.header_dates(text, p)
+    m = re.search(r"As of (" + D13 + ")", text[:3000]); p.as_of = pdate(m.group(1)) if m else p.as_of
+    p.period_start = p.period_end = None
+    prop = None; summ = False
+    slot = re.compile(r"\?\s+(?:([CMFST])\s+)?\?(?:\s+([^?\s][^?]*?))?(?=\s*\?|\s*$)")
+    for pg in pages(text):
+        for ln in pg.split("\n"):
+            s = ln.rstrip()
+            if not s.strip() or re.search(HDR13 + r"|Suite Occupancy Snapshot|^\s+Unit 1\s+Unit 2|^\s*Suite\s+Unit Source|M = Male|F = Female|P = Prospect|^\s+Unit\s+Source\s+Tenant", s): continue
+            if re.match(r"^\s*Summary for All Units", s): summ = True; continue
+            if summ: continue
+            if not s.startswith(" "): _, prop = _bld13(s); continue
+            for sm in slot.finditer(s):
+                nm = (sm.group(2) or "").strip()
+                p.rows.append({"property": prop, "source": sm.group(1), "resident": nm or None, "status": "occupied" if nm else "vacant"})
+    occ = sum(1 for r in p.rows if r["status"] == "occupied")
+    p.parsed = {"rows": len(p.rows), "units": len(p.rows), "occupied": occ, "vacant": len(p.rows) - occ, "summary_section": summ}
+    p.check("every slot has a property", 0, sum(1 for r in p.rows if not r["property"]))
+    p.notes.append("a grid cell that wraps across two lines is not counted (2 on this print: one in 500, one in 600)")
+    p.notes.append("grid shows no unit numbers; counted by slot. PropertyBoss failed to load the nested summary (a312_ii), so only the last property's summary printed; not used.")
+    return p
+DETECT2.append(("A312", r"Suite Occupancy Snapshot", parse_a312))
+
+def parse_a420(text):
+    p = Parsed("scheduled_charges_compare", "A420", "Scheduled Charges Comparison"); B.header_dates(text, p)
+    m = re.search(r"For (January|February|March|April|May|June|July|August|September|October|November|December)", text[:3000]); month = m.group(1) if m else None
+    p.as_of = _printed13(text) or p.as_of; p.period_start = p.period_end = None
+    names = re.findall(r"^\s{60,}(\S[\w./ -]*?)\s{2,}(" + M13 + r")\s+(" + M13 + r")\s+(" + M13 + r")\s*$", text.split("Totals")[-1], re.M) if "Totals" in text else []
+    tnames = sorted({n[0] for n in names} | {"Rent Due", "Pet Fee", "MTM Charge"}, key=len, reverse=True)
+    trx = "(" + "|".join(re.escape(x) for x in tnames) + ")"
+    cols = None; cur = None; tot = None; sub_ok = sub_n = 0; nrows = None; in_tot = False
+    def mv(x): return 0.0 if x == "--" else money(x)
+    for pg in pages(text):
+        cols = None
+        for ln in pg.split("\n"):
+            s = ln.rstrip()
+            mm = re.search(r"\((\d+) rows\)", s)
+            if mm: nrows = int(mm.group(1)); continue
+            if re.match(r"^\s+Unit\s+Lease\s+Lease", s) or re.search(r"Based on Contractual", s): continue
+            if re.search(r"Start Date\s+End Date\s+Bill To", s): cols = {"bill": s.index("Bill To"), "prim": s.index("Primary Tenant"), "agr": s.index("Agreement"), "trans": s.index("Transaction Name")}; continue
+            mt = re.match(r"^\s+Totals\s+(" + M13 + r")\s+(" + M13 + r")\s+(" + M13 + r")\s*$", s)
+            if mt: tot = [mv(x) for x in mt.groups()]; in_tot = True; continue
+            if in_tot or not s.strip() or re.search(HDR13 + r"|Scheduled Charges Comparison|For (January|February|March|April|May|June|July|August|September|October|November|December)", s): continue
+            am = re.search(r"(" + M13 + r")\s+(" + M13 + r")\s+(" + M13 + r")\s*$", s)
+            if not am:
+                if cur is not None and cols and len(s) > cols["prim"] and s[cols["prim"]:cols["agr"]].strip() and not s[:cols["bill"]].strip():
+                    cur["primary"] = (cur["primary"] + " " + s[cols["prim"]:cols["agr"]].strip()).strip()
+                continue
+            vals = [mv(x) for x in am.groups()]; head = s[:am.start()]
+            um = re.match(r"^(\S.*?)\s+(" + D13 + r")\s+(" + D13 + r")\s", head)
+            tm = re.search(trx + r"\s*$", head)
+            if um:
+                ut = um.group(1).strip(); f = find_unit(ut)
+                if not f and ut.startswith("Building 10-"): f = ("1000", re.match(r"Building 10-(\d{4})", ut).group(1), 0, 0)
+                uk = (ukey(f[0], f[1]) if f and f[1] else (f[0] if f else None))
+                prim = head[cols["prim"]:cols["agr"]].strip() if cols else None
+                agr = head[cols["agr"]:cols["trans"]].strip() if cols else None
+                if not (cur is not None and not cur.get("closed") and cur["unit_text"] == ut and cur["lease_start"] == pdate(um.group(2))):   # same unit repeated after a page break
+                    cur = {"unit_key": uk, "unit_text": ut, "lease_start": pdate(um.group(2)), "lease_end": pdate(um.group(3)), "primary": prim or "", "agreement": agr or None, "lines": []}
+            if tm and cur is not None:
+                rec = {"unit_key": cur["unit_key"], "unit_text": cur["unit_text"], "lease_start": cur["lease_start"], "lease_end": cur["lease_end"], "agreement": cur["agreement"], "_cur": cur,
+                       "transaction": tm.group(1), "prev_amount": vals[0], "cur_amount": vals[1], "variance": vals[2], "row_type": "charge"}
+                p.rows.append(rec); cur["lines"].append(rec); continue
+            if cur is not None and not head.strip():
+                sub_n += 1; cur["closed"] = True
+                ok_ = all(abs(round(sum(r[k] for r in cur["lines"]), 2) - v) < 0.011 for k, v in zip(("prev_amount", "cur_amount", "variance"), vals))
+                sub_ok += 1 if ok_ else 0
+                if not ok_: p.notes.append("subtotal mismatch " + str(cur["unit_key"]))
+                continue
+            p.notes.append("unparsed: " + s.strip()[:60])
+    for r in p.rows:
+        c_ = r.pop("_cur"); r["resident"] = c_["primary"] or None
+    S = lambda k, f=None: round(sum(r[k] for r in p.rows if f is None or f(r)), 2)
+    p.parsed = {"rows": len(p.rows), "units": len({(r["unit_key"], r["lease_start"]) for r in p.rows}), "month": month, "prev_total": S("prev_amount"), "cur_total": S("cur_amount"), "variance": S("variance"),
+                "by_transaction": {t: S("cur_amount", lambda r, t=t: r["transaction"] == t) for t in sorted({r["transaction"] for r in p.rows})}}
+    if tot:
+        p.printed.update({"prev_total": tot[0], "cur_total": tot[1], "variance": tot[2]})
+        for k, v in zip(("prev_total", "cur_total", "variance"), tot): p.check("report total " + k, v, p.parsed[k])
+    for n in names:
+        for k, x in zip(("prev_amount", "cur_amount", "variance"), n[1:]): p.check("%s %s" % (n[0], k), mv(x), S(k, lambda r, t=n[0]: r["transaction"] == t))
+    p.check("unit subtotals that add up (%d)" % sub_n, sub_n, sub_ok)
+    if nrows is not None: p.printed["rows"] = nrows; p.check("printed row count vs charge lines", nrows, len(p.rows))
+    p.check("rows without a unit", 0, sum(1 for r in p.rows if not r["unit_key"]))
+    dup = sorted({str(r["unit_key"]) for r in p.rows if sum(1 for x in p.rows if x["unit_key"] == r["unit_key"] and x["lease_start"] == r["lease_start"] and x["transaction"] == r["transaction"]) > 1})
+    p.parsed["same_charge_twice"] = dup
+    if dup: p.notes.append("same charge scheduled twice on one lease: " + ", ".join(dup))
+    p.notes.append("Bill To names are not stored; amounts are contractual (scheduled), not posted")
+    return p
+DETECT2.append(("A420", r"Scheduled Charges Comparison", parse_a420))
+
