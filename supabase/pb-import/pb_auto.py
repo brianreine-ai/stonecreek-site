@@ -20,7 +20,9 @@ OWNER_KINDS_NEW = {"deposit_transactions", "collections_activity", "activity_con
                    # batches 2-6: bank-side money movement (EFT drafts, deposit batches and processor deposit summaries) stays owner-only until Brian decides
                    "eft_drafts", "deposit_summary", "deposit_summary_paylease", "deposit_summary_propay",
                    # batch 10: owner financials (income/expense, revenue, P&L)
-                   "income_expense_12mo", "community_revenue", "pl_detail"}
+                   "income_expense_12mo", "community_revenue", "pl_detail",
+                   # batch 11: owner financials (P&L summary, PM P/L statement, P&L by property)
+                   "pl_summary", "pl_by_property"}
 OWNER_KINDS = OWNER_KINDS_NEW | {"gl", "trial_balance", "bills", "vendors", "checks", "bank_deposits", "income_statement", "budget", "balance_sheet",
                "cash_flow", "owner_statement", "journal", "unknown"}
 TRANSACTIONAL = {"ledger", "receipts", "gl", "journal", "checks", "bank_deposits", "bills", "deposit_batches", "moves", "notices"}
