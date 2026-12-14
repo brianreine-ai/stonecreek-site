@@ -16,7 +16,7 @@ OTHER_CODES = {"Sugarmill": "sugarmill", "606 Cold Water Creek": "606-cold-water
 KIND_BY_CODE = {"A410": "rent_roll", "A411": "rent_roll_recurring", "A158": "lease_listing", "A140": "expirations", "A310": "occupancy",
                 "A135": "vacancy", "A450": "community_status", "A578": "open_items", "B320": "receipts_by_charge", "B525": "deposit_batches"}
 # Dec 13 batch: owner-only because they are accounting / money-movement history (staff see balances through the aging and rent-roll reports)
-OWNER_KINDS_NEW = {"collections_activity", "activity_consolidation", "autopost_log", "deposit_activity",
+OWNER_KINDS_NEW = {"deposit_transactions", "collections_activity", "activity_consolidation", "autopost_log", "deposit_activity",
                    # batches 2-6: bank-side money movement (EFT drafts, deposit batches and processor deposit summaries) stays owner-only until Brian decides
                    "eft_drafts", "deposit_summary", "deposit_summary_paylease", "deposit_summary_propay"}
 OWNER_KINDS = OWNER_KINDS_NEW | {"gl", "trial_balance", "bills", "vendors", "checks", "bank_deposits", "income_statement", "budget", "balance_sheet",
@@ -354,12 +354,32 @@ def cross_checks(reps):
         if a412: tie(a412, "balance = %s balance", a410, a412.parsed.get("balance"), a410.parsed.get("balance")); tie(a412, "market rent = %s market rent", a410, a412.parsed.get("market_rent"), a410.parsed.get("market_rent"))
         if a411: tie(a411, "market rent = %s market rent", a410, a411.parsed.get("market_rent"), a410.parsed.get("market_rent")); tie(a411, "lease rent = %s lease rent", a410, a411.parsed.get("lease_rent"), a410.parsed.get("lease_rent"))
 
+BLANK_PRINT_CODES = {"B310", "B311", "B320"}   # deposit-family reports that B310 detail can contradict (B312 ProPay is separate)
+def blank_prints(reps):
+    """A header-only print for a period in which a loaded B310 shows deposits is an incomplete print: keep the file, do not let it become 'latest'."""
+    b310 = [R for R in reps if R.code == "B310" and R.status == "parsed" and R.rows]
+    for R in reps:
+        if R.code == "B330" and R.status == "parsed" and not R.rows and not R.parsed.get("deposit"):
+            R.status = "raw"; R.notes.append("kept as a file only: no deposit was picked, headings only"); continue
+        if R.code not in BLANK_PRINT_CODES or R.status != "parsed" or R.rows or not (R.period_start and R.period_end): continue
+        best = None
+        for X in b310:
+            dc = lambda r: str((r.get("data") or {}).get("date_closed") or r.get("txn_date") or "")[:10]
+            hit = [r for r in X.rows if dc(r) and R.period_start.isoformat() <= dc(r) <= R.period_end.isoformat()]
+            ndep = len({(r.get("data") or {}).get("deposit_number") for r in hit})
+            if hit and (best is None or ndep > best[1]): best = (X, ndep, round(sum(r.get("amount") or 0 for r in hit), 2))
+        if best:
+            R.status = "raw"
+            R.notes.append("header-only print: %s %s lists %d deposits ($%.2f) closed %s to %s, so this print is incomplete; kept as a file only" %
+                           (best[0].code, best[0].file_name, best[1], best[2], R.period_start.isoformat(), R.period_end.isoformat()))
+
 def run(target, out_dir, check, prop=SC, index=None):
     idx = read_index(index or (os.path.join(target, "index.csv") if os.path.isdir(target) else None))
     reps = []; summary = []
     for f in files_in(target):
         reps.append(analyse(f, idx.get(os.path.basename(f)), prop))
     cross_checks(reps)
+    blank_prints(reps)
     for R in reps:
         bad = sum(1 for c in R.checks if not c[1]); ok = sum(1 for c in R.checks if c[1])
         summary.append({"file": R.file_name, "code": R.code, "kind": R.kind, "audience": R.audience, "status": R.status, "parser": R.parser,

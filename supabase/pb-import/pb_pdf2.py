@@ -759,7 +759,8 @@ def parse_c232(text):
     body = [l for l in text.split("\n") if l.strip() and not re.search(r"C232|Move-In Move-Out|thru|400 Joseph|Slidell|Phone|Fax|Release|Page \d", l)]
     p.parsed = {"rows": len(body)}
     p.check("report is empty (no affordable-housing moves in the period)", 0, len(body))
-    p.notes.append("empty report: no affordable-housing activity 1/1/2025 - 12/13/2026")
+    if p.period_end: p.as_of = p.period_end
+    p.notes.append("empty report: no affordable-housing activity %s - %s" % (p.period_start, p.period_end))
     return p
 DETECT2.append(("C232", r"Move-In Move-Out Report", parse_c232))
 
@@ -1087,3 +1088,104 @@ def parse_a512(text):
         p.check("account Total lines that add up (%d)" % p.parsed["account_totals"], p.parsed["account_totals"], p.parsed.get("account_totals_ok", 0))
     return p
 DETECT2.append(("A512", r"Delinquency by Transaction", parse_a512))
+
+
+# ================================================================ batch 7: A120 Work Order Status, B330 Transactions for a Deposit
+A120_STATUS = r"(Web Request|Web Update|New|Open|Pending|Completed|Complete|Closed|On Hold|Cancel+ed|Scheduled|In Progress|Assigned)"
+def parse_a120(text):
+    p = Parsed("work_order_status", "A120", "Work Order Status"); B.header_dates(text, p)
+    sec = None; printed = {}; grand = {}; bld = None; pending = None; in_tot = None
+    D_ = r"\d{1,2}/\d{1,2}/\d{4}"
+    head_rx = re.compile(r"^\s*(" + D_ + r")?\s*(" + D_ + r")?\s*([IWP]\d{6,8}(?:-[A-Z]{1,3})?)\b\s*(.*)$")
+    def finish(rec, chunks):
+        nonlocal bld
+        chunks = [c for c in chunks if c]
+        # unit: last chunk when it looks like a unit / property
+        if chunks and re.search(r"Joseph|Street|^\.\s*\S+$|Sugarmill|Sawmill|Pichon|Cold Water|Building", chunks[-1]):
+            u = chunks.pop(-1); rec["unit_text"] = u
+            m = re.match(r"^\.\s*(\S+)$", u)
+            if m and bld: rec["unit_key"] = ukey(bld, m.group(1))
+            else:
+                f = find_unit(u)
+                if f: bld = f[0]; rec["unit_key"] = ukey(f[0], f[1]) if f[1] else f[0]
+                else:
+                    m2 = re.search(r"(\d{3,4}) Joseph Street\s*-\s*(\d{1,4})", u)
+                    if m2: bld = m2.group(1); rec["unit_key"] = ukey(m2.group(1), m2.group(2))
+        for c in chunks:
+            st = re.match(r"^(?:(\S+)\s+)?" + A120_STATUS + r"(?:\s+(" + DATE + r"))?(?:\s+(.*))?$", c)
+            if "Checklist" in c and not rec.get("checklist"): rec["checklist"] = c; continue
+            if st and not rec.get("status"):
+                if st.group(1): rec["assigned_to"] = st.group(1)
+                rec["status"] = st.group(2)
+                if st.group(3): rec["completed"] = pdate(st.group(3))
+                if st.group(4): rec["comments"] = (rec.get("comments", "") + " " + st.group(4)).strip()[:200]
+                continue
+            if re.match(r"^" + DATE + "$", c) and not rec.get("scheduled"): rec["scheduled"] = pdate(c); continue
+            if re.match(r"^\d+(\s+\d+)?$", c): 
+                n = c.split(); rec["days_open"] = int(n[0]); rec["actual_days"] = int(n[1]) if len(n) > 1 else None; continue
+            if re.match(r"^[a-z][a-z0-9_.]{2,20}$", c) and not rec.get("assigned_to"): rec["assigned_to"] = c; continue
+            if re.match(r"^\d+(\.\d+)?$", c): rec["hours"] = float(c); continue
+            if not rec.get("description"): rec["description"] = c
+            else: rec["comments"] = (rec.get("comments", "") + " " + c).strip()[:200]
+    for pg in pages(text):
+        for ln in pg.split("\n"):
+            s_ = ln.rstrip()
+            if not s_.strip(): continue
+            if re.match(r"^(Inspections|Work Orders|Service Requests|Make Ready|Recurring Work Orders|Preventive Maintenance)\s*$", s_.strip()) and not s_.startswith("  "):
+                if pending: finish(*pending); pending = None
+                sec = s_.strip(); continue
+            m = re.match(r"^\s*Totals for (.+?)\s*$", s_)
+            if m:
+                if pending: finish(*pending); pending = None
+                in_tot = m.group(1); printed[in_tot] = {}; continue
+            if re.match(r"^\s*Grand Total\s*$", s_): in_tot = "__grand"; printed[in_tot] = {}; continue
+            m = re.match(r"^\s*(Total )?(Work Orders|Pending|Completed|Manhours)\s+(\d+(?:\.\d+)?)\s*$", s_)
+            if m and in_tot: printed[in_tot][m.group(2)] = float(m.group(3)); continue
+            hm = head_rx.match(s_)
+            if hm:
+                if pending: finish(*pending)
+                rest = hm.group(4)
+                parts = re.split(r"\s{2,}", rest.strip())
+                desc = parts[0] if parts else None
+                rec = {"section": sec, "entered": pdate(hm.group(1)) if hm.group(1) else None, "scheduled": pdate(hm.group(2)) if hm.group(2) else None, "work_order": hm.group(3),
+                       "description": desc, "unit_key": None, "unit_text": None, "status": None}
+                p.rows.append(rec); pending = (rec, parts[1:])
+                if rec and parts[1:] and re.search(A120_STATUS, " ".join(parts[1:])): finish(*pending); pending = None
+                continue
+            if pending and not re.search(r"Page \d+ of|Release 10|Work Order Status Report|Stone Creek Apartments|Joseph Street\s*$|Slidell|Phone:|Fax:|All Work Orders|All Groups|Entered|Date\s+Date|^\s*" + DATE + r"\s+-\s+" + DATE, s_):
+                rec0 = pending[0]; s2 = s_.strip()
+                while True:
+                    dm = re.match(r"^(" + D_ + r")\s*", s2)
+                    if not dm: break
+                    if not rec0.get("entered"): rec0["entered"] = pdate(dm.group(1))
+                    elif not rec0.get("scheduled"): rec0["scheduled"] = pdate(dm.group(1))
+                    s2 = s2[dm.end():]
+                parts = re.split(r"\s{2,}", s2.strip())
+                pending = (rec0, pending[1] + parts); finish(*pending); pending = None
+    if pending: finish(*pending)
+    cnt = {}
+    for r in p.rows: cnt.setdefault(r["section"], []).append(r)
+    p.parsed = {"rows": len(p.rows), **{"%s rows" % k: len(v) for k, v in cnt.items()}, "with_status": sum(1 for r in p.rows if r.get("status")), "with_unit": sum(1 for r in p.rows if r.get("unit_text"))}
+    done = lambda rs: sum(1 for r in rs if (r.get("status") or "").startswith("Complet"))
+    for k, v in printed.items():
+        rs = p.rows if k == "__grand" else cnt.get(k, [])
+        lab = "grand total" if k == "__grand" else k
+        if "Work Orders" in v: p.check("%s: work orders" % lab, v["Work Orders"], len(rs))
+        if "Completed" in v: p.check("%s: completed" % lab, v["Completed"], done(rs))
+        if "Pending" in v: p.check("%s: pending" % lab, v["Pending"], len(rs) - done(rs))
+        if "Manhours" in v: p.check("%s: manhours" % lab, v["Manhours"], round(sum(r.get("hours") or 0 for r in rs), 2))
+    p.check("every work order has a status", len(p.rows), p.parsed["with_status"])
+    p.printed = printed
+    return p
+DETECT2.append(("A120", r"Work Order Status Report", parse_a120))
+
+def parse_b330(text):
+    p = Parsed("deposit_transactions", "B330", "Transactions for a Deposit"); B.header_dates(text, p)
+    m = re.search(r"Deposit:[ \t]*(\S.*)?$", text, re.M); dep = (m.group(1) or "").strip() if m else ""
+    for ln in text.split("\n"):
+        mm = re.match(r"^\s*(" + DATE + r")\s+(\S+)\s+(.+?)\s{2,}(.+?)\s{2,}(.+?)\s+(" + MONEY + r")(?:\s+(.*))?$", ln)
+        if mm: p.rows.append({"date": pdate(mm.group(1)), "ref": mm.group(2), "name": mm.group(3).strip(), "account": mm.group(4).strip(), "payee": mm.group(5).strip(), "amount": money(mm.group(6))})
+    p.parsed = {"rows": len(p.rows), "deposit": dep or None, "amount": round(sum(r["amount"] or 0 for r in p.rows), 2)}
+    if not dep: p.notes.append("no deposit was picked when this was printed: the report has headings only")
+    return p
+DETECT2.append(("B330", r"Transactions for a Deposit", parse_b330))
