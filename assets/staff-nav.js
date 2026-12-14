@@ -12,6 +12,7 @@
     { id: "tab-app", label: "Applications", kind: "application", hash: "#applications", count: "count-app", roles: ["admin", "manager"], table: "applications" },
     { id: "tab-mnt", label: "Repair requests", kind: "maintenance", hash: "#repairs", count: "count-mnt", roles: ["admin", "manager", "maintenance"], table: "maintenance_requests" },
     { id: "tab-tours", label: "Showings", href: "tours/", roles: ["admin", "manager"] },
+    { id: "tab-leases", label: "Lease signing", href: "leases/", roles: ["admin", "manager"] },
     { id: "tab-wo", label: "Work orders", href: "work-orders/", roles: ["admin", "manager", "maintenance", "finance"] },
     { id: "tab-plant", label: "Plant log", href: "plant-log/", roles: ["admin", "manager", "maintenance", "finance"] },
     { id: "tab-plog", label: "Property log", href: "property-log/", roles: ["admin", "manager", "maintenance", "finance"] },
