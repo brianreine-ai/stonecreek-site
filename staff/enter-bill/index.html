@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Enter bill | Stone Creek Apartments staff</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#1d4f91">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://dqgvhwyqsyzgwojsnhhd.supabase.co; connect-src 'self' https://dqgvhwyqsyzgwojsnhhd.supabase.co; base-uri 'self'; form-action 'self'">
+<link rel="icon" href="../../favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="../../assets/favicon-32.png">
+<link rel="apple-touch-icon" href="../../apple-touch-icon.png">
+<link rel="stylesheet" href="../../assets/forms.css">
+<link rel="stylesheet" href="../../assets/staff.css">
+<link rel="stylesheet" href="../../assets/rentroll.css">
+<link rel="stylesheet" href="../../assets/pms.css">
+</head>
+<body>
+<header>
+ <div class="wrap">
+  <a href="../../" aria-label="Stone Creek Apartments home"><img src="../../assets/logo.jpg" alt="Stone Creek Apartments logo" width="409" height="152"></a>
+  <div class="who" id="who" hidden><span id="whoname"></span> <a class="btn btn-ghost" href="../">Office</a></div>
+ </div>
+</header>
+
+<main class="wrap wide rr-wide">
+ <div id="loading" class="lead">Loading...</div>
+ <section id="needsignin" hidden><h1>Enter bill</h1><div class="box warn">Please sign in on the <a href="../">staff page</a> first, then come back here.</div></section>
+ <section id="nostaff" hidden><h1>Enter bill</h1><div class="box warn">This login does not have access to this page. Ask the office manager.</div></section>
+ <section id="app" hidden>
+  <nav id="staffnav"></nav>
+  <h1>Enter bill</h1>
+  <p class="lead">Send a vendor bill to the office for approval. Nothing is entered in QuickBooks from this page.</p>
+  <div class="box warn"><strong>Do not type Social Security, bank or card numbers.</strong></div>
+
+  <form id="billform" class="card narrow" autocomplete="off" novalidate>
+   <div class="field"><label for="vendor">Vendor</label><input type="text" id="vendor" maxlength="200" required></div>
+   <div class="field"><label for="amount">Amount</label><input type="number" id="amount" min="0.01" step="0.01" inputmode="decimal" required></div>
+   <div class="field"><label for="bill_date">Bill date</label><input type="date" id="bill_date" required></div>
+   <div class="field"><label for="due_date">Due date</label><input type="date" id="due_date"></div>
+   <div class="field"><label for="expense_account">Expense account or category</label><input type="text" id="expense_account" maxlength="200" placeholder="e.g. Repairs and maintenance"></div>
+   <div class="field"><label for="property">Property</label><select id="property" required><option value="stone_creek">Stone Creek Apartments</option><option value="ost">Old Spanish Trail Mini Storage (OST)</option></select></div>
+   <div class="field"><label for="invoice_number">Invoice number</label><input type="text" id="invoice_number" maxlength="100"></div>
+   <div class="field"><label for="memo">Memo</label><textarea id="memo" maxlength="2000"></textarea></div>
+   <div class="field"><label for="attachment">Attachment (PDF or photo, up to 25 MB)</label><input type="file" id="attachment" accept="application/pdf,image/jpeg,image/png,image/webp"></div>
+   <div class="field"><label for="attachment_link">Or a link to the bill</label><input type="url" id="attachment_link" maxlength="1000" placeholder="https://"></div>
+   <div class="field"><label for="submitted_by">Submitted by</label><input type="text" id="submitted_by" readonly></div>
+   <div id="billerr" class="err" role="alert" hidden></div>
+   <div id="billok" class="box ok" role="status" hidden></div>
+   <button class="btn btn-primary" type="submit" id="billsubmit">Send for approval</button>
+  </form>
+
+  <h2 id="listh">My submitted bills</h2>
+  <div id="listmsg" class="hint" aria-live="polite"></div>
+  <div class="tablewrap"><table class="rr" id="billtable">
+   <thead><tr><th>Bill</th><th>Vendor</th><th>Amount</th><th>Bill date</th><th>Due</th><th>Property</th><th>Invoice</th><th>Attachment</th><th class="ownercol" hidden>Submitted by</th><th>Status</th><th class="ownercol" hidden>Delivery</th></tr></thead>
+   <tbody id="billrows"></tbody>
+  </table></div>
+ </section>
+</main>
+
+<footer><div class="wrap wide">Staff area. Do not share your password. Never type Social Security, bank or card numbers into notes.</div></footer>
+
+<script src="../../assets/config.js"></script>
+<script src="../../assets/vendor/supabase-js-2.120.0.umd.js"></script>
+<script src="../../assets/sc-common.js"></script>
+<script src="../../assets/staff-nav.js"></script>
+<script src="../../assets/bills.js"></script>
+</body>
+</html>
