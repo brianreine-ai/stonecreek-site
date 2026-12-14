@@ -60,9 +60,9 @@ Deno.serve(async (req) => {
     const [units, apps, res] = await Promise.all([
       db.from("units").select("id, building, unit_number, floor_plan, market_rent, status, property_id").order("building").order("unit_number").limit(400),
       db.from("applications").select("id, application_no, full_name, email, move_in_date, offered_unit_id, status").in("status", ["approved", "screening", "in_review", "new"]).order("created_at", { ascending: false }).limit(100),
-      db.from("lease_residents").select("resident_id, role, residents(full_name), leases!inner(id, unit_id, lease_rent, deposit_held, end_date, is_current)").eq("leases.is_current", true).eq("role", "primary").limit(500),
+      db.from("lease_residents").select("resident_id, role, residents(full_name, resident_contacts(kind, value)), leases!inner(id, unit_id, lease_rent, deposit_held, end_date, is_current)").eq("leases.is_current", true).eq("role", "primary").limit(500),
     ]);
-    return out(req, { ok: true, units: units.data ?? [], applications: apps.data ?? [], residents: (res.data ?? []).map((x: any) => ({ resident_id: x.resident_id, name: x.residents?.full_name ?? "", unit_id: x.leases?.unit_id, rent: x.leases?.lease_rent, deposit: x.leases?.deposit_held, end_date: x.leases?.end_date, lease_id: x.leases?.id })) });
+    return out(req, { ok: true, units: units.data ?? [], applications: apps.data ?? [], residents: (res.data ?? []).map((x: any) => ({ resident_id: x.resident_id, name: x.residents?.full_name ?? "", email: ((x.residents?.resident_contacts ?? []).find((c: any) => c.kind === "email") ?? {}).value ?? "", unit_id: x.leases?.unit_id, rent: x.leases?.lease_rent, deposit: x.leases?.deposit_held, end_date: x.leases?.end_date, lease_id: x.leases?.id })) });
   }
 
   if (action === "save") {
