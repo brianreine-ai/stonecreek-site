@@ -49,7 +49,7 @@
     { k: "vendor_id", l: "Installed by", t: "vendor" },
     { k: "source", l: "Source of this record", t: "text", max: 500 }
   ];
-  var st = { me: null, owner: false, costs: {}, rows: [], eq: [], props: [], vendors: [], wos: [], counts: {}, canWrite: false, isAdmin: false, shown: PAGE, eshown: PAGE, tab: "log" };
+  var st = { me: null, owner: false, costs: {}, ownerWrite: false, rows: [], eq: [], props: [], vendors: [], wos: [], counts: {}, canWrite: false, isAdmin: false, shown: PAGE, eshown: PAGE, tab: "log" };
   function costOf(x) { var c = st.costs[x.id]; return c && c.cost != null ? Number(c.cost) : null; }
 
   function lab(list, v) { for (var i = 0; i < list.length; i++) if (list[i][0] === v) return list[i][1]; return v || ""; }
@@ -180,12 +180,12 @@
     return { wrap: w, input: i };
   }
   function openForm(kind, row) {
-    if (kind === "log" && st.owner && row && !row._costs) {
+    if (kind === "log" && st.ownerWrite && row && !row._costs) {
       return sb.from("maintenance_costs").select("cost,cost_basis").eq("maintenance_log_id", row.id).maybeSingle().then(function (r) {
         var c = r.data || {}; row._costs = true; row.cost = c.cost; row.cost_basis = c.cost_basis; openForm(kind, row);
       });
     }
-    var table = kind === "eq" ? "equipment_register" : "maintenance_log", fields = kind === "eq" ? EFIELDS : (st.owner ? LFIELDS.concat(OFIELDS) : LFIELDS), hk = kind === "eq" ? "q=" : "e=";
+    var table = kind === "eq" ? "equipment_register" : "maintenance_log", fields = kind === "eq" ? EFIELDS : (st.ownerWrite ? LFIELDS.concat(OFIELDS) : LFIELDS), hk = kind === "eq" ? "q=" : "e=";
     showDetail();
     var d = $("detail"); d.textContent = ""; var v = row || { status: kind === "eq" ? "in_service" : "done", property_id: (st.props[0] && st.props[0].id) };
     d.appendChild(el("h1", null, row ? (kind === "eq" ? "Edit equipment" : "Edit entry") : (kind === "eq" ? "Add equipment" : "New maintenance entry")));
@@ -205,11 +205,11 @@
         else if (t === "select" || t === "property") out[f.k] = x;
         else out[f.k] = String(x).trim() === "" && !f.req ? null : String(x).trim();
       });
-      if (kind === "log" && st.owner && out.entry_type === "quote" && out.cost != null) bad = "Quotes are not costs. Leave Cost blank and put the quote amount in 'Where the cost comes from'.";
+      if (kind === "log" && st.ownerWrite && out.entry_type === "quote" && out.cost != null) bad = "Quotes are not costs. Leave Cost blank and put the quote amount in 'Where the cost comes from'.";
       if (bad) { msg.className = "msg err"; msg.textContent = bad; return; }
       save.disabled = true; msg.className = "msg"; msg.textContent = "Saving...";
       var priv = null;
-      if (kind === "log" && st.owner) { priv = { cost: out.cost, cost_basis: out.cost_basis }; delete out.cost; delete out.cost_basis; }
+      if (kind === "log" && st.ownerWrite) { priv = { cost: out.cost, cost_basis: out.cost_basis }; delete out.cost; delete out.cost_basis; }
       var p = row ? sb.from(table).update(out).eq("id", row.id).select("id") : sb.from(table).insert(out).select("id");
       p.then(function (r) {
         if (r.error || !r.data || !r.data.length) { save.disabled = false; msg.className = "msg err"; msg.textContent = r.error && r.error.code === "22023" ? (/Dollar/.test(r.error.message || "") ? "Dollar amounts are not allowed in these fields." : "That looks like an SSN or card number. Remove it.") : "Not saved. You may not have permission."; return; }
@@ -231,6 +231,19 @@
   function renderFiles(card, entry) {
     var holder = el("div"); card.appendChild(holder);
     if (!st.owner) { holder.appendChild(el("p", "hint", "Invoice and bill files are kept private by the owner.")); return; }
+    if (!st.ownerWrite) {
+      holder.appendChild(el("p", "hint", "Loading files..."));
+      sb.from("log_attachments").select("id,file_name,size_bytes,created_at").eq("maintenance_log_id", entry.id).order("created_at").then(function (r) {
+        holder.textContent = "";
+        var list = r.data || [];
+        if (!list.length) holder.appendChild(el("p", "hint", "No invoice or photo attached."));
+        var ul = el("ul", "history");
+        list.forEach(function (a) { var li = el("li", null, a.file_name + (a.size_bytes ? "  " + Math.max(1, Math.round(a.size_bytes / 1024)) + " KB" : "")); ul.appendChild(li); });
+        holder.appendChild(ul);
+        holder.appendChild(el("p", "hint", "View only. Invoice files can be opened or downloaded only by the owner."));
+      });
+      return;
+    }
     holder.appendChild(el("p", "hint", "Loading files..."));
     sb.from("log_attachments").select("id,storage_path,file_name,content_type,size_bytes,kind,created_at").eq("maintenance_log_id", entry.id).order("created_at").then(function (r) {
       holder.textContent = "";
@@ -425,7 +438,7 @@
 
   S.gate(["admin", "manager", "maintenance", "finance"]).then(function (me) {
     if (!me) return;
-    return sb.rpc("is_owner").then(function (o) { st.owner = o && o.data === true; return me; });
+    return Promise.all([sb.rpc("is_owner"), sb.rpc("can_view_owner")]).then(function (z) { st.ownerWrite = z[0] && z[0].data === true; st.owner = z[1] && z[1].data === true; return me; });
   }).then(function (me) {
     if (!me) return;
     st.me = me;

@@ -8,7 +8,7 @@
   var CAT = { hvac: "HVAC", water_heater: "Water heaters", appliance: "Appliances", plumbing: "Plumbing", electrical: "Electrical", roof_gutters: "Roofs, gutters, siding", fire_sprinkler: "Fire and sprinklers", pest: "Pest and termite", doors_locks_windows: "Doors, locks, windows", interior: "Interior", exterior: "Exterior", amenities: "Gym and amenities", general: "General handyman", other: "Other" };
   var KIND = { bill: "Bill", quote: "Quote", book: "QuickBooks book figure", premium: "Premium", assessor: "Assessor amount", other: "" };
   var ISSUE = { past_end: "Leases past their end date", no_floor_plan: "Units missing a floor plan", lease_note: "Lease notes to check", duplicate_resident: "Same name on two leases" };
-  var st = { d: null, year: String(new Date().getFullYear()), mprop: "Stone Creek Apartments", showAllDel: false, open: {} };
+  var st = { viewOnly: false, d: null, year: String(new Date().getFullYear()), mprop: "Stone Creek Apartments", showAllDel: false, open: {} };
 
   function num(n) { return n == null ? "" : Number(n).toLocaleString("en-US"); }
   function pct(a, b) { return b ? (Math.round(a / b * 1000) / 10) + "%" : ""; }
@@ -158,7 +158,7 @@
     subs.push("Source: " + i.source + (i.as_of ? ". As of " + day(i.as_of) + "." : ""));
     var extra = el("span");
     if (i.is_quote) extra.appendChild(badge("quote", "QUOTE, not a bill"));
-    if (i.file_path) { extra.appendChild(document.createTextNode(" ")); extra.appendChild(fileBtn(i.file_path)); }
+    if (i.file_path && !st.viewOnly) { extra.appendChild(document.createTextNode(" ")); extra.appendChild(fileBtn(i.file_path)); }
     return li(i.title, right, subs, extra);
   }
   // 5. Bills and due dates
@@ -261,7 +261,7 @@
         st.open.dec = true; load();
       });
     });
-    b.appendChild(f);
+    if (!st.viewOnly) b.appendChild(f);
     var ul = el("ul", "olist");
     list.forEach(function (x) { ul.appendChild(li(x.decision, day(x.decided_on), [x.detail, x.source ? "Source: " + x.source : ""])); });
     b.appendChild(ul);
@@ -286,8 +286,11 @@
 
   S.gate(["admin", "manager", "maintenance", "finance"]).then(function (me) {
     if (!me) return;
-    return sb.rpc("is_owner").then(function (o) {
-      if (!(o && o.data === true)) { $("notowner").hidden = false; return; }
+    return Promise.all([sb.rpc("is_owner"), sb.rpc("can_view_owner")]).then(function (z) {
+      var o = z[0], v = z[1];
+      st.viewOnly = !(o && o.data === true);
+      if (!(v && v.data === true)) { $("notowner").hidden = false; return; }
+      if (st.viewOnly) { var vn = el("p", "hint", "View only. Owner records, files and decisions can be changed only by the owner."); vn.id = "viewonly"; $("owner").insertBefore(vn, $("owner").firstChild); }
       $("refresh").addEventListener("click", load);
       return load();
     });

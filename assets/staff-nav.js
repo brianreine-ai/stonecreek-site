@@ -28,7 +28,8 @@
     { id: "tab-occ", label: "Occupancy", href: "occupancy/", roles: ["admin", "manager", "finance"] },
     { id: "tab-pbr", label: "More reports", href: "pb-reports/", roles: ["admin", "manager", "finance"] },
     { id: "tab-acct", label: "Accounting", href: "accounting/", roles: ["admin", "manager", "finance"] },
-    // Owner view: shown only when public.is_owner() says this login is the owner (the database enforces it either way).
+    // Owner view: shown when public.can_view_owner() is true: the owner (Brian) or the staff_owner_view bot role (view only).
+    // The database enforces it either way.
     { id: "tab-owner", label: "Owner view", href: "owner/", roles: [], owner: true },
     { id: "tab-books", label: "Owner books", href: "owner-books/", roles: [], owner: true }
   ];
@@ -114,7 +115,7 @@
     SECTIONS.forEach(function (s) { var t = document.getElementById(s.id); if (t) t.hidden = s.roles.indexOf(role) < 0; });
     var cl = client || (window.SC && SC.sb);
     var ots = SECTIONS.filter(function (s) { return s.owner; }).map(function (s) { return document.getElementById(s.id); }).filter(Boolean);
-    if (ots.length && cl) cl.rpc("is_owner").then(function (r) { ots.forEach(function (ot) { ot.hidden = !(r && r.data === true); }); });
+    if (ots.length && cl) cl.rpc("can_view_owner").then(function (r) { ots.forEach(function (ot) { ot.hidden = !(r && r.data === true); }); });
     if (onIndex || !(window.SC && SC.sb)) return; // staff.js fills counts on /staff/
     SECTIONS.forEach(function (s) {
       if (!s.table || s.roles.indexOf(role) < 0) return;
