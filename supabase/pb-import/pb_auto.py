@@ -359,6 +359,9 @@ def blank_prints(reps):
     """A header-only print for a period in which a loaded B310 shows deposits is an incomplete print: keep the file, do not let it become 'latest'."""
     b310 = [R for R in reps if R.code == "B310" and R.status == "parsed" and R.rows]
     for R in reps:
+        if "DATES-WRONG" in (R.file_name or ""):
+            R.status = "raw"; R.notes.append("ignored: PropertyBoss From date was not set (report starts 12/13/2026); kept as a file only, not used on any page")
+            continue
         if "Brian-SelectAll-Print" in (R.path or "") and R.status in ("parsed", "raw"):
             R.status = "raw"; R.notes.append("ignored: blank Select-All print run on PropertyBoss defaults (batch 7); the full-range reports from batch 4 are used instead")
             continue

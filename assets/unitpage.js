@@ -30,7 +30,7 @@
   var KIND = { rent_roll: "Rent roll (A410)", rent_roll_recurring: "Rent roll with repeating charges (A411)", lease_listing: "Current lease listing (A158)",
                expirations: "Lease expiration list (A140)", occupancy: "Suite occupancy (A310)", vacancy: "Vacancy (A135)", moves: "Move-in / move-out",
                notices: "Notices", lease_history: "Lease history", recurring: "Repeating charge (A411)",
-               lease_expirations: "Lease expirations (A140)", rent_roll_charges: "Rent roll charges and credits (A412)", rent_roll_future: "Rent roll with future leases (A410)", delinquency_by_transaction: "Delinquency by charge (A512)" };
+               lease_expirations: "Lease expirations (A140)", rent_roll_charges: "Rent roll charges and credits (A412)", rent_roll_future: "Rent roll with future leases (A410)", delinquency_by_transaction: "Delinquency by charge (A512)", lease_rent_changes: "Rent changes (A154)", renewals: "Renewal offers (A156)" };
   function newest(hist, kind) { var l = hist.filter(function (h) { return h.kind === kind; }); l.sort(function (a, b) { return String(b.as_of).localeCompare(String(a.as_of)); }); return l[0] || null; }
   function render(d) {
     var u = d.unit || {};
@@ -85,6 +85,22 @@
       var bc = card("Owed, charge by charge");
       bc.appendChild(el("p", "hint", "From the PropertyBoss Delinquency by Transaction report (A512) as of " + SC.day(mx) + "."));
       tbl(bc, [[function (h) { return h.data.transaction; }, "Charge"], [function (h) { return h.data.b30; }, "0-30", "money"], [function (h) { return h.data.b60; }, "31-60", "money"], [function (h) { return h.data.b90; }, "61-90", "money"], [function (h) { return h.data.b90plus; }, "Over 90", "money"], [function (h) { return h.data.total; }, "Total", "money"]], cur512, null);
+    }
+    // rent changes (A154) and renewal offers (A156)
+    var rc = newest(d.history || [], "lease_rent_changes");
+    if (rc) {
+      var rcc = card("Rent changes");
+      rcc.appendChild(el("p", "hint", "From the PropertyBoss Lease Rent Changes History (A154) as of " + SC.day(rc.as_of) + ". Current rent " + SC.money(rc.data.current_rent) + "."));
+      if ((rc.data.changes || []).length) tbl(rcc, [["effective", "Effective", "date"], ["previous", "Previous", "money"], ["new", "New", "money"], ["change", "Change", "money"]], rc.data.changes);
+      else rcc.appendChild(el("p", "hint", "No rent changes recorded for this lease."));
+      var ln = el("a", null, "All leases' rent changes"); ln.href = "../lease-expirations/#rentchg"; rcc.appendChild(ln);
+    }
+    var ro = newest(d.history || [], "renewals");
+    if (ro) {
+      var roc = card("Renewal offer (A156)");
+      roc.appendChild(el("p", "hint", "Old PropertyBoss renewal offer (default report settings)."));
+      facts(roc, [["New rent", SC.money(ro.data.new_rent)], ["Increase", SC.money(ro.data.increase)], ["Due by", SC.day(ro.data.due_by)]]);
+      var ln2 = el("a", null, "All renewal offers"); ln2.href = "../lease-expirations/#renewoffers"; roc.appendChild(ln2);
     }
     // ledger
     var lg = card("Ledger");

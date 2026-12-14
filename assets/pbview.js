@@ -310,6 +310,12 @@
       { id: "listing", label: "Current lease listing", empty: "Needs the PropertyBoss Current Lease Listing (A158) export.",
         note: "Names only here; phones and emails are on Tenants and the unit page for the office manager and admins.",
         load: fromLatest("lease_listing", [UNIT, C("data.status", "Status"), C("data.residents", "Residents", "names"), C("data.lease_start", "Lease start", "date"), C("data.lease_end", "Lease end", "date"), C("data.lease_rent", "Rent", "money"), C("data.days", "Days", "num"), C("data.specs", "Unit specs", "wrap")]) },
+      { id: "rentchg", label: "Rent changes (A154)", note: "PropertyBoss Lease Rent Changes History for current leases, as of 12/13/2026: every recorded rent change per lease.", empty: "Needs the PropertyBoss Lease Rent Changes History (A154) export.",
+        load: fromAny(["lease_rent_changes"], [UNIT, C("resident", "Tenant"), C("data.lease_start", "Lease start", "date"), C("data.lease_end", "Lease end", "date"), C("data.market_rent", "Market rent", "money"), C("data.current_rent", "Current rent", "money"), C("data.repeating", "Repeating", "money"), C("data.n_changes", "Changes", "num"), C("data.history", "Change history", "wrap")], null,
+          function (r) { r.data.history = (r.data.changes || []).map(function (c) { return SC.day(c.effective) + ": " + (c.previous == null ? "--" : SC.money(c.previous)) + " to " + (c["new"] == null ? "--" : SC.money(c["new"])); }).join("; "); return r; }),
+        kpis: function (res) { kpis([["Leases", String(res.rows.length)], ["Current rent", SC.money(sum(res.rows, "data.current_rent"))], ["Rent changes", String(sum(res.rows, "data.n_changes"))]]); } },
+      { id: "renewoffers", label: "Renewal offers (A156)", note: "PropertyBoss Renewal Report on its default settings: due-by dates run 2017 to 2024, so these are old renewal offers, not upcoming ones.", empty: "Needs the PropertyBoss Renewal Report (A156) export.",
+        load: fromAny(["renewals"], [UNIT, C("resident", "Tenant"), C("data.total", "Current total", "money"), C("data.new_rent", "New rent", "money"), C("data.increase", "Increase", "money"), C("data.additional_deposit", "Extra deposit", "money"), C("data.due_by", "Due by", "date")]) },
       { id: "history", label: "Lease history", empty: "Needs the PropertyBoss lease history (past leases) export.", load: fromKind("lease_history") }
     ] },
     occupancy: { owner: false, tabs: [
@@ -321,6 +327,8 @@
       { id: "avail", label: "Available and on notice (A130)", note: "PropertyBoss Unit Availability and Pre-Leased, as of 12/13/2026. Date is the vacant-since date, or the move-out date for units on notice.", empty: "Needs the PropertyBoss Unit Availability (A130) export.",
         load: fromAny(["unit_availability"], [C("data.section", "Status"), UNIT, C("data.unit_type", "Type"), C("data.market_rent", "Market rent", "money"), C("data.date", "Vacant since / move-out", "date"), C("data.days_vacant", "Days", "num"), C("data.make_ready_open_count", "Make-ready steps open", "num"), C("data.comments", "Comments", "wrap")]),
         kpis: function (res) { var v = res.rows.filter(function (r) { return /Vacant/.test(r.data.section); }).length; kpis([["Vacant", String(v)], ["On notice", String(res.rows.length - v)], ["Market rent", SC.money(sum(res.rows, "data.market_rent"))]]); } },
+      { id: "readysum", label: "Ready units (A136)", note: "PropertyBoss Property Vacancy Summary, as of 12/13/2026, status Ready only.", empty: "Needs the PropertyBoss Property Vacancy Summary (A136) export.",
+        load: fromAny(["vacancy_summary"], [UNIT, C("data.rent", "Rent", "money"), C("data.available", "Available", "date"), C("data.statuses", "Statuses")]) },
       { id: "status", label: "Community status", empty: "Needs the PropertyBoss Community Status Summary (A450) export.",
         load: fromLatest("community_status", [C("data.section", "Section"), C("data.metric", "Measure"), C("data.value", "Value"), C("data.pct", "Percent / note"), C("data.detail", "Detail", "wrap")]) }
     ] },
