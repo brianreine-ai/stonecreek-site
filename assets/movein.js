@@ -74,10 +74,10 @@
   function loadAll() {
     $("listmsg").textContent = "Loading...";
     return Promise.all([
-      sb.from(TABLE).select("*").order("created_at", { ascending: false }),
+      (window.SCNav ? SCNav.pvq(sb.from(TABLE).select("*")) : sb.from(TABLE).select("*")).order("created_at", { ascending: false }),
       sb.from("units").select("id,building,unit_number,floor_plan,status,property_id").order("building").order("unit_number"),
-      sb.from("applications").select("id,application_no,full_name,phone,email,move_in_date,status,offered_unit_id,is_preview,created_at").order("created_at", { ascending: false }).limit(200),
-      sb.from("tour_requests").select("id,ref,full_name,phone,email,slot_start,status,is_preview").order("slot_start", { ascending: false }).limit(200),
+      (window.SCNav ? SCNav.pvq(sb.from("applications").select("id,application_no,full_name,phone,email,move_in_date,status,offered_unit_id,is_preview,created_at").order("created_at", { ascending: false }).limit(200)) : sb.from("applications").select("id,application_no,full_name,phone,email,move_in_date,status,offered_unit_id,is_preview,created_at").order("created_at", { ascending: false }).limit(200)),
+      (window.SCNav ? SCNav.pvq(sb.from("tour_requests").select("id,ref,full_name,phone,email,slot_start,status,is_preview").order("slot_start", { ascending: false }).limit(200)) : sb.from("tour_requests").select("id,ref,full_name,phone,email,slot_start,status,is_preview").order("slot_start", { ascending: false }).limit(200)),
       sb.from("lease_drafts").select("id,unit_id,application_id,kind,signer_name,status,signed_at,countersigned_at,countersign_name,is_test,created_at").order("created_at", { ascending: false }).limit(300),
       sb.from("properties").select("id,code,name").order("sort_order")
     ]).then(function (a) {
@@ -174,7 +174,7 @@
     save.addEventListener("click", function () {
       if (name.value.trim().length < 2) { msg.className = "msg err"; msg.textContent = "Enter the applicant's name."; return; }
       var row = { applicant_name: name.value.trim(), applicant_phone: phone.value.trim() || null, applicant_email: email.value.trim() || null,
-        unit_id: us.value || null, target_move_in: mv.value || null, property_id: pr.value || null, is_preview: true };
+        unit_id: us.value || null, target_move_in: mv.value || null, property_id: pr.value || null, is_preview: !/(^|\.)stonecreekapartmentsslidell\.com$/.test(location.hostname) };
       var u = unitById(us.value); if (u) { row.unit_label = S.unitLabel(u.building, u.unit_number); if (u.property_id) row.property_id = u.property_id; }
       if (src.value.indexOf("app:") === 0) { row.application_id = src.value.slice(4); row.application_on = S.todayISO(); }
       if (src.value.indexOf("tour:") === 0) { row.tour_request_id = src.value.slice(5); var t = tours.filter(function (x) { return x.id === row.tour_request_id; })[0]; if (t && t.slot_start) row.showing_on = String(t.slot_start).slice(0, 10); }

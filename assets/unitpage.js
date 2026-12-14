@@ -54,7 +54,7 @@
       var ws = el("div", "hint", ""); ws.id = "website-lease"; top.appendChild(ws);
       Promise.all([
         SC.sb.from("lease_drafts").select("id,signer_name,status,start_date,end_date,monthly_rent,security_deposit,countersigned_at,is_test,kind").eq("unit_id", u.id).eq("status", "signed").not("countersigned_at", "is", null).order("countersigned_at", { ascending: false }),
-        SC.sb.from("move_in_checklists").select("id,ref,applicant_name,status,lease_draft_id,keys_given_on,target_move_in").eq("unit_id", u.id)
+        (window.SCNav ? SCNav.pvq(SC.sb.from("move_in_checklists").select("id,ref,applicant_name,status,lease_draft_id,keys_given_on,target_move_in")) : SC.sb.from("move_in_checklists").select("id,ref,applicant_name,status,lease_draft_id,keys_given_on,target_move_in")).eq("unit_id", u.id)
       ]).then(function (a) {
         var ls = (a[0].data || []), cs = (a[1].data || []);
         if (!ls.length && !cs.length) { ws.remove(); return; }
