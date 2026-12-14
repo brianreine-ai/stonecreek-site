@@ -29,6 +29,8 @@
     { id: "tab-occ", label: "Occupancy", href: "occupancy/", roles: ["admin", "manager", "finance"] },
     { id: "tab-pbr", label: "More reports", href: "pb-reports/", roles: ["admin", "manager", "finance"] },
     { id: "tab-acct", label: "Accounting", href: "accounting/", roles: ["admin", "manager", "finance"] },
+    // Enter bill (preview): owner, admin, manager and staff_owner_view (staff_role reports it as admin); can_submit_bill() decides.
+    { id: "tab-bill", label: "Enter bill", href: "enter-bill/", roles: ["admin", "manager"] },
     // Owner view: shown when public.can_view_owner() is true: the owner (Brian) or the staff_owner_view bot role (view only).
     // The database enforces it either way.
     { id: "tab-owner", label: "Owner view", href: "owner/", roles: [], owner: true },
