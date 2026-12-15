@@ -6,8 +6,8 @@
 //   decline  { reason }
 // Records time, IP and browser for every step. Returns only this one lease; no other tenant data.
 import { admin, looksSensitive } from "../_shared/common.ts";
-import { sha256Hex } from "../_shared/leaseform.ts";
-import { rebuildSigned } from "../_shared/leasebuild.ts";
+import { sha256Hex, REQUIRED_INITIALS } from "../_shared/leaseform.ts";
+import { rebuildSigned, isReviewLease, INITIAL_EVENT } from "../_shared/leasebuild.ts";
 
 const ORIGINS = ["https://www.stonecreekapartmentsslidell.com", "https://stonecreekapartmentsslidell.com", "https://brianreine-ai.github.io"];
 const cors = (req: Request) => { const o = req.headers.get("origin") ?? ""; return { "Access-Control-Allow-Origin": ORIGINS.includes(o) ? o : ORIGINS[0], "Access-Control-Allow-Headers": "authorization, content-type, apikey, x-client-info", "Access-Control-Allow-Methods": "POST, OPTIONS", "Vary": "Origin" }; };
@@ -33,13 +33,20 @@ Deno.serve(async (req) => {
   const summary = (r: any) => ({ unit_label: r.unit_label, signer_name: r.signer_name, start_date: r.start_date, end_date: r.end_date, monthly_rent: r.monthly_rent,
     security_deposit: r.security_deposit, status: r.status, is_test: r.is_test, signed_at: r.signed_at, signature_name: r.signature_name, countersigned_at: r.countersigned_at, kind: r.kind });
 
+  // Preview leases (saved from the preview site) need the seven required tenant initials; live leases are unchanged.
+  const reviewLease = async () => {
+    const { data: ev } = await db.from("lease_draft_events").select("at, event, detail").eq("draft_id", row.id).order("at");
+    return isReviewLease(ev);
+  };
+
   if (action === "view") {
     if (row.status === "sent") {
       await db.from("lease_drafts").update({ status: "viewed", viewed_at: new Date().toISOString() }).eq("id", row.id).eq("status", "sent");
       row.status = "viewed";
     }
     await log("opened_by_signer");
-    return out(req, { ok: true, lease: summary(row) });
+    const review = await reviewLease();
+    return out(req, { ok: true, lease: summary(row), ...(review ? { review: true, required_initials: REQUIRED_INITIALS } : {}) });
   }
   if (action === "pdf") {
     const path = row.status === "signed" && row.signed_pdf_path ? row.signed_pdf_path : row.draft_pdf_path;
@@ -56,6 +63,18 @@ Deno.serve(async (req) => {
     const name = String(b.signature_name ?? "").trim().slice(0, 120);
     if (name.length < 2) return out(req, { error: "Type your full name." }, 400);
     if (looksSensitive(name)) return out(req, { error: "Please type your name only." }, 400);
+    // Preview lease: every required clause must be initialed before the lease can be signed.
+    const review = await reviewLease();
+    const given: Record<string, string> = {};
+    if (review) {
+      const ini = (b.initials && typeof b.initials === "object") ? b.initials as Record<string, unknown> : {};
+      const missing: string[] = [];
+      for (const r of REQUIRED_INITIALS) {
+        const v = String(ini[r.key] ?? "").trim().slice(0, 8);
+        if (!/^[A-Za-z][A-Za-z.\-]*$/.test(v)) missing.push(r.label); else given[r.key] = v.toUpperCase();
+      }
+      if (missing.length) return out(req, { error: "Please initial every required clause before signing: " + missing.join("; ") + ".", missing_initials: missing }, 400);
+    }
     let image: string | null = null;
     if (kind === "drawn") {
       const img = String(b.signature_image ?? "");
@@ -66,6 +85,12 @@ Deno.serve(async (req) => {
     const { data: upd } = await db.from("lease_drafts").update({ status: "signed", signed_at, signature_kind: kind, signature_name: name, signature_image: image, signer_ip: ip(req), signer_user_agent: ua(req) })
       .eq("id", row.id).in("status", ["sent", "viewed"]).select("*").maybeSingle();
     if (!upd) return out(req, { error: "This lease was already signed or changed. Reload the page." }, 409);
+    if (review) {
+      const rows = REQUIRED_INITIALS.map((r) => ({ draft_id: row.id, at: signed_at, event: INITIAL_EVENT, actor: "signer", ip: ip(req), user_agent: ua(req),
+        detail: JSON.stringify({ key: r.key, label: r.label, initials: given[r.key], name }).slice(0, 500) }));
+      const { error: iniErr } = await db.from("lease_draft_events").insert(rows);
+      if (iniErr) console.error("tenant_initial", iniErr.message);
+    }
     await log("signed", `${kind} signature "${name}"; agreed to sign electronically`);
     try { await rebuildSigned(db, upd); } catch (e) { console.error("signed pdf", e instanceof Error ? e.message : e); }
     // keep the signed copy with the unit's lease files so staff can open it from the unit page
