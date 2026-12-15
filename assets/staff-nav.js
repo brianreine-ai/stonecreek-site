@@ -34,7 +34,9 @@
     // Owner view: shown when public.can_view_owner() is true: the owner (Brian) or the staff_owner_view bot role (view only).
     // The database enforces it either way.
     { id: "tab-owner", label: "Owner view", href: "owner/", roles: [], owner: true },
-    { id: "tab-books", label: "Owner books", href: "owner-books/", roles: [], owner: true }
+    { id: "tab-books", label: "Owner books", href: "owner-books/", roles: [], owner: true },
+    // Staff usage (preview, Dec 15 2026): owner or staff_owner_view, same gate as Owner view. Database enforces it.
+    { id: "tab-usage", label: "Staff usage", href: "usage/", roles: [], owner: true },
   ];
   // ---------- preview/test records ----------
   // Rows made on the preview site (is_preview = true, set by the server from the request origin) are hidden on the live site
