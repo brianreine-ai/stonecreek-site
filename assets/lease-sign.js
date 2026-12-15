@@ -4,7 +4,7 @@
   var C = window.SC_CONFIG;
   var $ = function (id) { return document.getElementById(id); };
   var token = new URLSearchParams(location.search).get("t") || "";
-  var kind = "typed", lease = null;
+  var kind = "typed", lease = null, requiredInitials = null;
   function call(body) {
     body.token = token;
     return fetch(C.FUNCTIONS_URL + "/lease-sign", { method: "POST", headers: { "content-type": "application/json", apikey: C.SUPABASE_PUBLISHABLE_KEY }, body: JSON.stringify(body) })
@@ -15,6 +15,28 @@
   var when = function (iso) { return new Date(iso).toLocaleString("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }) + " CT"; };
   function msg(t, cls) { var m = $("signmsg"); m.className = "msg" + (cls ? " " + cls : ""); m.textContent = t || ""; }
   function fact(k, v) { var dl = $("facts"); var dt = document.createElement("dt"); dt.textContent = k; var dd = document.createElement("dd"); dd.textContent = v; dl.appendChild(dt); dl.appendChild(dd); }
+  // Required tenant initials: shown only when the server says this is a preview lease (review wording).
+  function initialsBox(list) {
+    requiredInitials = list;
+    var wrap = $("reqinit-list"); wrap.textContent = "";
+    list.forEach(function (r, i) {
+      var d = document.createElement("div"); d.className = "field reqinit-row";
+      var lab = document.createElement("label"); lab.htmlFor = "ini-" + r.key;
+      lab.textContent = (i + 1) + ". " + r.label + " - type your initials";
+      var inp = document.createElement("input"); inp.type = "text"; inp.id = "ini-" + r.key; inp.maxLength = 8; inp.size = 6;
+      inp.setAttribute("autocomplete", "off"); inp.setAttribute("aria-required", "true"); inp.style.maxWidth = "6em"; inp.style.textTransform = "uppercase";
+      d.appendChild(lab); d.appendChild(inp); wrap.appendChild(d);
+    });
+    $("reqinit").hidden = false;
+  }
+  function collectInitials() {
+    var out = {}, missing = [];
+    requiredInitials.forEach(function (r) {
+      var v = ($("ini-" + r.key).value || "").trim();
+      if (!/^[A-Za-z][A-Za-z.\-]*$/.test(v)) missing.push(r.label); else out[r.key] = v;
+    });
+    return { initials: out, missing: missing };
+  }
   function show(l) {
     lease = l;
     $("lease").hidden = false; $("testbanner").hidden = !l.is_test;
@@ -22,7 +44,7 @@
     fact("Resident", l.signer_name); fact("Apartment", l.unit_label); fact("Lease term", day(l.start_date) + " to " + day(l.end_date));
     fact("Monthly rent", money(l.monthly_rent)); fact("Security deposit", money(l.security_deposit));
     if (l.status === "signed") {
-      $("signarea").hidden = true; $("done").hidden = false;
+      $("signarea").hidden = true; $("reqinit").hidden = true; $("done").hidden = false;
       $("done").textContent = "Signed by " + (l.signature_name || l.signer_name) + " on " + when(l.signed_at) + (l.countersigned_at ? ". Countersigned by the office." : ". The office will countersign.") + " Use \"Read the lease (PDF)\" to open your signed copy.";
       $("status").textContent = "This lease is signed. Thank you.";
     } else if (l.status === "declined") {
@@ -50,8 +72,13 @@
     if (name.length < 2) { msg("Please type your full name.", "err"); return; }
     if (kind === "drawn" && !drew) { msg("Please draw your signature.", "err"); return; }
     if (!$("consent").checked) { msg("Please tick the box agreeing to sign electronically.", "err"); return; }
+    var ini = null;
+    if (requiredInitials) {
+      ini = collectInitials();
+      if (ini.missing.length) { msg("Please initial every required clause before signing: " + ini.missing.join("; ") + ".", "err"); return; }
+    }
     $("signbtn").disabled = true; msg("Signing...");
-    call({ action: "sign", signature_kind: kind, signature_name: name, signature_image: kind === "drawn" ? pad.toDataURL("image/png") : undefined, consent: true }).then(function (j) {
+    call({ action: "sign", signature_kind: kind, signature_name: name, signature_image: kind === "drawn" ? pad.toDataURL("image/png") : undefined, consent: true, initials: ini ? ini.initials : undefined }).then(function (j) {
       $("signbtn").disabled = false;
       if (j.ok) { msg(""); show(j.lease); } else msg(j.error || "Could not sign. Please try again.", "err");
     }).catch(function () { $("signbtn").disabled = false; msg("Could not reach the server. Please try again.", "err"); });
@@ -62,5 +89,5 @@
     call({ action: "decline", reason: reason }).then(function (j) { if (j.ok) { $("signarea").hidden = true; $("status").textContent = "You declined this lease. The office has been notified on its lease list."; } else msg(j.error || "Could not decline.", "err"); });
   });
   if (!/^[0-9a-f]{64}$/.test(token)) { $("status").textContent = "This signing link is not valid. Please contact the office at (985) 781-0149."; return; }
-  call({ action: "view" }).then(function (j) { if (j.ok) show(j.lease); else $("status").textContent = j.error || "Could not load your lease."; }).catch(function () { $("status").textContent = "Could not reach the server. Please try again."; });
+  call({ action: "view" }).then(function (j) { if (j.ok) { show(j.lease); if (j.review && j.required_initials && j.lease.status !== "signed") initialsBox(j.required_initials); } else $("status").textContent = j.error || "Could not load your lease."; }).catch(function () { $("status").textContent = "Could not reach the server. Please try again."; });
 })();
