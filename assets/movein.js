@@ -47,7 +47,8 @@
     add("notice", "2. Screening-criteria notice given (LA RS 9:3258.1, before the fee)", r.criteria_notice_given_on, false, r.criteria_notice_given_on ? S.day(r.criteria_notice_given_on) + (r.criteria_notice_method ? " by " + lab(NOTICE_M, r.criteria_notice_method).toLowerCase() : "") : "");
     add("application", "3. Application and fees", r.application_on && r.app_fee_paid_on, false, [r.application_on ? "Applied " + S.day(r.application_on) : "", r.app_fee_paid_on ? "fee " + S.day(r.app_fee_paid_on) : "fee not recorded"].join(", "));
     add("id", "4. Photo ID checked", r.id_checked_on, false, r.id_checked_on ? S.day(r.id_checked_on) + (r.id_type ? ", " + lab(ID_T, r.id_type) : "") : "");
-    add("screening", "5. Screening (credit, criminal, eviction)", r.screening_done_on, false, r.screening_done_on ? S.day(r.screening_done_on) + (r.screening_recommendation ? ", " + lab(RECO, r.screening_recommendation) : "") : (r.screening_ordered_on ? "Ordered " + S.day(r.screening_ordered_on) : ""));
+    if (SM_PREVIEW) add("screening", "5. Screening: TransUnion SmartMove (applicant pays)", r.smartmove_status === "reviewed" || (r.screening_done_on && r.screening_recommendation), false, [r.smartmove_status ? lab(SM_STATUS, r.smartmove_status) : "Not sent", r.smartmove_bundle ? lab(SM_BUNDLE, r.smartmove_bundle) : "", r.screening_report_no ? "ref " + r.screening_report_no : "", r.screening_recommendation ? lab(SM_RESULT, r.screening_recommendation) : "", r.screening_done_on ? S.day(r.screening_done_on) : ""].filter(Boolean).join(", "));
+    else add("screening", "5. Screening (credit, criminal, eviction)", r.screening_done_on, false, r.screening_done_on ? S.day(r.screening_done_on) + (r.screening_recommendation ? ", " + lab(RECO, r.screening_recommendation) : "") : (r.screening_ordered_on ? "Ordered " + S.day(r.screening_ordered_on) : ""));
     add("income", "6. Income and employment verified", r.income_verified_on, false, r.income_verified_on ? S.day(r.income_verified_on) + (r.income_meets_3x === false ? ", under 3x rent" : r.income_meets_3x ? ", 3x rent met" : "") : "");
     add("refs", "7. Landlord reference", r.landlord_ref_on, r.landlord_ref_result === "not_applicable", r.landlord_ref_result ? lab(REF_R, r.landlord_ref_result) : "");
     add("decision", "8. Approval or denial decision", r.decision && r.decided_on, false, r.decision ? lab(DEC, r.decision) + (r.decided_on ? " " + S.day(r.decided_on) : "") : "");
@@ -211,6 +212,12 @@
     return typeof v === "string" ? v.trim() : v;
   }
 
+  // SmartMove applicant-pays step: PREVIEW ONLY (never on the live host).
+  var SM_PREVIEW = !/(^|\.)stonecreekapartmentsslidell\.com$/.test(location.hostname);
+  var SM_STATUS = [["", "(not set)"], ["not_sent", "Not sent"], ["invited", "Invited"], ["applicant_completed", "Applicant completed"], ["reviewed", "Reviewed"]];
+  var SM_BUNDLE = [["", "(not set)"], ["basic", "SmartCheck Basic $25 (ResidentScore, criminal)"], ["plus_credit", "SmartCheck Plus $42 (adds credit, eviction)"], ["income_id", "Credit, eviction, income and identity $39"], ["premium", "SmartCheck Premium $49 (adds income, identity)"]];
+  var SM_RESULT = [["", "(not set)"], ["accept", "Approve"], ["conditional", "Conditional"], ["decline", "Decline"], ["review", "Review"], ["not_run", "Not run"]];
+
   var SECTIONS = [
     { key: "showing", title: "1. Inquiry and showing", fields: [
       { k: "inquiry_on", l: "Inquiry date", t: "date" }, { k: "showing_on", l: "Showing date", t: "date" }, { k: "showing_note", l: "Showing note", t: "text", max: 500 }] },
@@ -222,6 +229,11 @@
       { k: "admin_fee_amount", l: "Admin fee $", t: "money" }, { k: "admin_fee_paid_on", l: "Admin fee paid", t: "date" }, { k: "fee_receipt_no", l: "Receipt no.", t: "text", max: 60 }] },
     { key: "id", title: "4. Photo ID", hint: "Check the original photo ID in person. Never type the license or ID number, date of birth or Social Security number.", fields: [
       { k: "id_checked_on", l: "ID checked on", t: "date" }, { k: "id_type", l: "ID type", t: "select", o: ID_T }, { k: "id_note", l: "Note", t: "text", max: 300 }] },
+    SM_PREVIEW ? { key: "screening", title: "5. Screening: TransUnion SmartMove (applicant pays)", hint: "Send SmartMove invite (done by staff in SmartMove, not from this site): 1) Sign in to SmartMove. 2) Start a screening request with the applicant's email, pick the bundle, and choose \"applicant pays\". 3) SmartMove emails the applicant, who consents, verifies their identity and pays on TransUnion's site (they enter their SSN there, never here). 4) Open the report in SmartMove. The reports live in SmartMove; record only the status, bundle, report reference ID, result and date here. Never type an SSN or credit score details.",
+      fields: [{ k: "screening_vendor", l: "Screening company", t: "vendor" }, { k: "smartmove_status", l: "SmartMove status", t: "select", o: SM_STATUS }, { k: "smartmove_bundle", l: "Bundle", t: "select", o: SM_BUNDLE },
+        { k: "screening_ordered_on", l: "Invite sent", t: "date" }, { k: "screening_report_no", l: "Report reference ID", t: "text", max: 40 },
+        { k: "screening_recommendation", l: "Result", t: "select", o: SM_RESULT }, { k: "screening_done_on", l: "Date (completed / reviewed)", t: "date" },
+        { k: "screening_note", l: "Screening note (no SSN, no score details)", t: "textarea", max: 1000 }] } :
     { key: "screening", title: "5. Screening: credit, criminal, eviction", hint: "Screening is done on the screening company's own site (the applicant enters their SSN there, never here). Record the result and report number only. Staff make the decision; the recommendation is the vendor's.",
       fields: [{ k: "screening_vendor", l: "Screening company", t: "vendor" }, { k: "screening_ordered_on", l: "Ordered / invited", t: "date" }, { k: "screening_report_no", l: "Report no.", t: "text", max: 40 },
         { k: "screening_done_on", l: "Results received", t: "date" }, { k: "screening_recommendation", l: "Vendor recommendation", t: "select", o: RECO },
