@@ -7,10 +7,16 @@
   function badge(cls, t) { return el("span", "badge " + cls, t); }
   function slot(x) { return new Date(x.slot_start).toLocaleString("en-US", { timeZone: "America/Chicago", weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) + " CT"; }
   function future(x) { return new Date(x.slot_start).getTime() > Date.now() - 30 * 60000; }
-  function load() {
-    $("listmsg").textContent = "Loading...";
+  function fetchRows() {
     return (window.SCNav ? window.SCNav.pvq : function (q) { return q; })(sb.from("tour_requests").select("id,ref,floor_plan,slot_start,slot_minutes,full_name,phone,email,notes,status,staff_note,handled_by_name,handled_at,created_at,is_preview"))
-      .order("slot_start", { ascending: true }).limit(1000).then(function (r) {
+      .order("slot_start", { ascending: true }).limit(1000);
+  }
+  // First load is started right away, alongside the sign-in check, instead of after it (Dec 16 2026). Nothing is shown until the gate passes.
+  var first = fetchRows().then(function (r) { return r; }); // .then starts the request now (query builders are lazy)
+  function load(pre) {
+    $("listmsg").textContent = "Loading...";
+    var p = pre && pre.then ? pre : fetchRows();
+    return p.then(function (r) {
         if (r.error) { $("listmsg").textContent = "Could not load showings. Try Refresh, or sign in again."; return; }
         st.rows = r.data || []; render(); route();
       });
@@ -88,9 +94,9 @@
   S.gate(["admin", "manager"]).then(function (me) {
     if (!me) return;
     $("fstatus").addEventListener("change", render); $("q").addEventListener("input", render);
-    $("refresh").addEventListener("click", load);
+    $("refresh").addEventListener("click", function () { load(); });
     $("back").addEventListener("click", function () { location.hash = ""; });
     window.addEventListener("hashchange", route);
-    load();
+    load(first); first = null;
   });
 })();

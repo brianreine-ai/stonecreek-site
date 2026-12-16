@@ -36,6 +36,32 @@
                expirations: "Lease expiration list (A140)", occupancy: "Suite occupancy (A310)", vacancy: "Vacancy (A135)", moves: "Move-in / move-out",
                notices: "Notices", lease_history: "Lease history", recurring: "Repeating charge (A411)",
                lease_expirations: "Lease expirations (A140)", rent_roll_charges: "Rent roll charges and credits (A412)", rent_roll_future: "Rent roll with future leases (A410)", delinquency_by_transaction: "Delinquency by charge (A512)", lease_rent_changes: "Rent changes (A154)", renewals: "Renewal offers (A156)" };
+  // One row per report and lease. PropertyBoss's A140 (Dec 13, 1/2025 to 12/2027) prints the same lease once under each
+  // expiration month group, and the Nov 18 A158 was saved from two files with the same lines. Repeated lines are merged here;
+  // the report months are listed in the Note. Data is not changed. Dec 16 2026.
+  function mergeHist(list) {
+    var out = [], seen = {};
+    list.forEach(function (h) {
+      var dd = h.data || {};
+      var k = [h.kind, h.as_of, h.resident, dd.lease_start, dd.lease_end, dd.lease_rent, dd.balance, dd.deposits_held].join("|");
+      var m = dd.month || dd.group_month;
+      var e = seen[k];
+      if (!e) { e = seen[k] = { kind: h.kind, code: h.code, as_of: h.as_of, resident: h.resident, data: dd, months: [], extra: [], n: 0 }; out.push(e); }
+      e.n++;
+      if (m && e.months.indexOf(m) < 0) e.months.push(m);
+      var x = dd.renewal_date ? "renewal " + SC.day(dd.renewal_date) : (dd.planned_move_out || dd.move_out_planned) ? "planned move-out " + SC.day(dd.planned_move_out || dd.move_out_planned) : (dd.vacant ? "vacant" : "");
+      if (x && e.extra.indexOf(x) < 0) e.extra.push(x);
+    });
+    return out;
+  }
+  function histNote(h) {
+    var p = [];
+    var ms = h.months.slice().sort(function (a, b) { return (Date.parse("1 " + a.replace(",", "")) || 0) - (Date.parse("1 " + b.replace(",", "")) || 0); });
+    if (ms.length && /expirations/.test(h.kind)) p.push((ms.length > 1 ? "listed " + ms.length + " times, report months " : "report month ") + ms.join("; "));
+    if (h.extra.length) p.push(h.extra.join("; "));
+    if (h.n > 1 && !(h.months.length > 1)) p.push("same line appears " + h.n + " times for this date");
+    return p.join(", ");
+  }
   function newest(hist, kind) { var l = hist.filter(function (h) { return h.kind === kind; }); l.sort(function (a, b) { return String(b.as_of).localeCompare(String(a.as_of)); }); return l[0] || null; }
   function render(d) {
     var u = d.unit || {};
@@ -86,12 +112,12 @@
     // lease history
     var lh = card("Lease history");
     if ((d.leases || []).length) tbl(lh, [["start_date", "Start", "date"], ["end_date", "End", "date"], ["lease_rent", "Rent", "money"], ["deposit_held", "Deposit", "money"], [function (r) { return r.is_current ? "Current" : "Past"; }, "Status"], ["notes", "Notes", "wrap"]], d.leases);
-    var hist = (d.history || []).filter(function (h) { return /rent_roll|lease_listing|expirations|lease_history|occupancy/.test(h.kind); });
+    var hist = mergeHist((d.history || []).filter(function (h) { return /rent_roll|lease_listing|expirations|lease_history|occupancy/.test(h.kind); }));
     if (hist.length) {
       lh.appendChild(el("h3", null, "What each PropertyBoss report said"));
       tbl(lh, [[function (h) { return KIND[h.kind] || h.kind; }, "Report"], ["as_of", "As of", "date"], ["resident", "Resident"], [function (h) { return h.data.lease_start; }, "Lease start", "date"],
                [function (h) { return h.data.lease_end; }, "Lease end", "date"], [function (h) { return h.data.lease_rent; }, "Rent", "money"], [function (h) { return h.data.balance; }, "Balance", "money"],
-               [function (h) { return h.data.deposits_held; }, "Deposits", "money"], [function (h) { return [(h.data.month || h.data.group_month) && /expirations/.test(h.kind) ? "report month " + (h.data.month || h.data.group_month) : "", h.data.renewal_date ? "renewal " + SC.day(h.data.renewal_date) : h.data.planned_move_out ? "planned move-out " + SC.day(h.data.planned_move_out) : (h.data.vacant ? "vacant" : "")].filter(Boolean).join(", "); }, "Note"]], hist);
+               [function (h) { return h.data.deposits_held; }, "Deposits", "money"], [histNote, "Note"]], hist);
     } else if (!(d.leases || []).length) waitBox(lh, "Needs the PropertyBoss lease history export.");
     var exp = (d.history || []).filter(function (h) { return /expirations/.test(h.kind) && h.resident; });
     if (u.status === "vacant" && exp.length) lh.appendChild(el("p", "hint", "This unit is vacant now (rent roll and current lease listing). The Lease expirations (A140) rows above list the lease that was scheduled to end later; PropertyBoss still prints the former lease there. It is not a current lease."));
@@ -220,12 +246,15 @@
     if (d.documents) { var dc = card("Lease files"); if (d.documents.length) tbl(dc, [["kind", "Kind"], ["file_name", "File", "wrap"], ["uploaded_at", "Added", "date"]], d.documents); else dc.appendChild(el("p", "hint", "No signed lease file on record yet.")); }
   }
   var role = null;
+  var uid0 = new URLSearchParams(location.search).get("u");
+  // Started alongside the sign-in check instead of after it (Dec 16 2026). unit_detail itself refuses non-staff.
+  var pre = uid0 && /^[0-9a-f-]{36}$/i.test(uid0) ? SC.sb.rpc("unit_detail", { p_unit: uid0 }).then(function (r) { return r; }) : null; // .then starts the request now
   SC.gate(["admin", "manager", "finance"]).then(function (me) {
     if (!me) return;
     role = me.role;
-    var id = new URLSearchParams(location.search).get("u");
-    if (!id || !/^[0-9a-f-]{36}$/i.test(id)) { $("udbody").appendChild(el("div", "box warn", "Open a unit from Tenants or Rent collection.")); return; }
-    SC.sb.rpc("unit_detail", { p_unit: id }).then(function (r) {
+    var id = uid0;
+    if (!pre) { $("udbody").appendChild(el("div", "box warn", "Open a unit from Tenants or Rent collection.")); return; }
+    pre.then(function (r) {
       if (r.error || !r.data || !r.data.unit) { $("udbody").appendChild(el("div", "box warn", "Could not load this unit.")); return; }
       render(r.data);
     });
