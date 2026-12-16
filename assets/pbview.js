@@ -247,6 +247,7 @@
              C("data.lease_rent", "Lease rent", "money"), C("data.market_rent", "Market rent", "money"), C("data.loss_to_lease", "Loss to lease", "money"),
              C("data.prev_change_date|data.prior_change_date", "Last change", "date"), C("data.prev_amount|data.prior_amount", "Previous rent", "money")];
   var EXPK = ["lease_expirations", "expirations"];
+  function leaseKey(r) { return [r.unit_key || r.unit_id || "", r.resident || "", r.data.lease_start || "", r.data.lease_end || ""].join("|"); }
   function planned(r) { return r.data.move_out_planned || r.data.planned_move_out || r.data.move_out_date; }
   function daysBetween(a, b) { return Math.round((new Date(b) - new Date(a)) / 864e5); }
   // Dec 13 batch: delinquency, aging, account status, tenant lists, lease activity
@@ -308,7 +309,8 @@
     ] },
     leases: { owner: false, tabs: [
       { id: "expirations", label: "Lease expirations", empty: "Needs the PropertyBoss lease expiration (A140) export.", load: fromAny(EXPK, EXP),
-        kpis: function (res) { var soon = 0, rep = res.rep; res.rows.forEach(function (r) { if (rep && r.data.lease_end && daysBetween(rep.as_of, r.data.lease_end) <= 60) soon++; }); kpis([["Leases on list", String(res.rows.length)], ["End within 60 days of report", String(soon)], ["With a renewal date", String(res.rows.filter(function (r) { return r.data.renewal_date; }).length)]]); } },
+        kpis: function (res) { var soon = 0, rep = res.rep; var one = {}, ren = {}; res.rows.forEach(function (r) { var k = leaseKey(r); if (!one[k]) { one[k] = 1; if (rep && r.data.lease_end && daysBetween(rep.as_of, r.data.lease_end) <= 60) soon++; } if (r.data.renewal_date) ren[k] = 1; });
+          var nl = Object.keys(one).length; kpis([["Leases on list", String(nl) + (nl !== res.rows.length ? " (" + res.rows.length + " report lines; a lease is listed under each month group it falls in)" : "")], ["End within 60 days of report", String(soon)], ["With a renewal date", String(Object.keys(ren).length)]]); } },
       { id: "renewals", label: "Renewals", note: "Leases on the expiration list that have a renewal date.", empty: "Needs the PropertyBoss lease expiration (A140) export.",
         load: fromAny(EXPK, EXP, function (r) { return r.data.renewal_date; }) },
       { id: "notices", label: "Notices", empty: "Needs the PropertyBoss notices / renewal letters report.", load: fromKind("notices") },
