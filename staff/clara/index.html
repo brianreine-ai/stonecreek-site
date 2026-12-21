@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clara AI | Stone Creek Apartments staff</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#1d4f91">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://dqgvhwyqsyzgwojsnhhd.supabase.co; connect-src 'self' https://dqgvhwyqsyzgwojsnhhd.supabase.co; base-uri 'self'; form-action 'self'">
+<link rel="icon" href="../../favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="../../assets/favicon-32.png">
+<link rel="apple-touch-icon" href="../../apple-touch-icon.png">
+<link rel="stylesheet" href="../../assets/forms.css">
+<link rel="stylesheet" href="../../assets/staff.css">
+<link rel="stylesheet" href="../../assets/clara.css">
+</head>
+<body>
+<header>
+ <div class="wrap">
+  <a href="../../" aria-label="Stone Creek Apartments home"><img src="../../assets/logo.jpg" alt="Stone Creek Apartments logo" width="409" height="152"></a>
+  <div class="who" id="who" hidden><span id="whoname"></span> <a class="btn btn-ghost" href="../">Office</a></div>
+ </div>
+</header>
+
+<main class="wrap wide">
+ <div id="loading" class="lead">Loading...</div>
+ <section id="needsignin" hidden>
+  <h1>Clara AI</h1>
+  <div class="box warn">Please sign in on the <a href="../">staff page</a> first, then come back here.</div>
+ </section>
+ <section id="nostaff" hidden>
+  <h1>Clara AI</h1>
+  <div class="box warn">This login does not have access to this page.</div>
+ </section>
+
+ <section id="app" hidden>
+  <nav id="staffnav"></nav>
+  <h1>Clara AI</h1>
+  <div class="box" id="welcome"></div>
+  <div class="clara-prompts" id="prompts" aria-label="Quick prompts"></div>
+
+  <div class="card clara-card">
+   <div class="clara-head">
+    <h2>Chat with Clara</h2>
+    <button type="button" class="btn btn-ghost" id="chatclear">Clear chat</button>
+   </div>
+   <p class="hint">Type below or tap the microphone key on your iPhone, iPad, or Mac keyboard to dictate naturally. Nothing here pushes live to the public website or writes to QuickBooks.</p>
+   <div class="clara-log" id="chatlog" role="log" aria-live="polite"></div>
+   <form id="chatform" class="clara-composer" novalidate>
+    <label for="chatinput" class="sr-only">Message for Clara</label>
+    <textarea id="chatinput" rows="3" maxlength="2000" placeholder="Ask Clara a question or draft a website update... (iPhone/Mac Apple Dictation works right here)"></textarea>
+    <div id="chaterr" class="err" role="alert" hidden></div>
+    <div class="clara-actions">
+     <button type="submit" class="btn btn-primary" id="chatsend">Send message</button>
+    </div>
+   </form>
+  </div>
+
+  <div class="card clara-card">
+   <h2>Send Request Straight to Clara</h2>
+   <p class="hint" id="submithint">Send a structured website edit, photo/flyer note, or variance flag directly to Clara's queue.</p>
+   <form id="reqform" novalidate>
+    <div class="field">
+     <label for="reqcat">Category</label>
+     <select id="reqcat" required></select>
+    </div>
+    <div class="field">
+     <label for="requrl">Page URL or photo / file note (optional)</label>
+     <input type="text" id="requrl" maxlength="1000" placeholder="e.g. /staff/accounting/ or photo file name">
+    </div>
+    <div class="field">
+     <label for="reqmsg">Details</label>
+     <textarea id="reqmsg" rows="4" maxlength="4000" required placeholder="Describe the edit, fix, photo note, or reconciliation question..."></textarea>
+    </div>
+    <div id="reqerr" class="err" role="alert" hidden></div>
+    <div id="reqok" class="box ok" role="status" hidden></div>
+    <button type="submit" class="btn btn-primary" id="reqsubmit">Send to Clara</button>
+   </form>
+  </div>
+
+  <div class="card clara-card">
+   <div class="clara-head">
+    <h2>Recent Requests</h2>
+    <button type="button" class="btn btn-ghost" id="reqrefresh">Refresh</button>
+   </div>
+   <div id="listmsg" class="hint" aria-live="polite">Loading recent requests...</div>
+   <ul class="list clara-list" id="reqlist"></ul>
+  </div>
+ </section>
+</main>
+
+<footer><div class="wrap wide">Staff area. Preview website edits wait for Brian's approval before going live. QuickBooks is strictly read-only. Never type Social Security, bank, or card numbers anywhere.</div></footer>
+
+<script src="../../assets/config.js"></script>
+<script src="../../assets/vendor/supabase-js-2.120.0.umd.js"></script>
+<script src="../../assets/sc-common.js"></script>
+<script src="../../assets/staff-nav.js"></script>
+<script src="../../assets/clara.js"></script>
+<script src="../../assets/usage-log.js"></script>
+</body>
+</html>
