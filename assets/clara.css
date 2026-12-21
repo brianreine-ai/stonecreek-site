@@ -1,0 +1,126 @@
+/* Clara AI staff portal (/staff/clara/). Builds on forms.css and staff.css. */
+.clara-card {
+  margin-top: 16px;
+}
+.clara-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.clara-head h2 {
+  margin: 0;
+}
+.clara-prompts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 16px;
+}
+.clara-chip {
+  font: inherit;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--blue-dark);
+  background: var(--sand);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 8px 14px;
+  min-height: 40px;
+  cursor: pointer;
+}
+.clara-chip:hover {
+  background: #e9eff7;
+  border-color: var(--blue);
+}
+.clara-chip:focus-visible {
+  outline: 3px solid #9cc0ea;
+}
+.clara-log {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #f9fafc;
+  padding: 12px;
+  min-height: 140px;
+  max-height: 420px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 10px 0 12px;
+}
+.clara-msg {
+  max-width: 88%;
+  padding: 10px 13px;
+  border-radius: 12px;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+  line-height: 1.45;
+}
+.clara-msg.user {
+  align-self: flex-end;
+  background: var(--blue);
+  color: #fff;
+}
+.clara-msg.assistant {
+  align-self: flex-start;
+  background: #fff;
+  color: inherit;
+  border: 1px solid var(--line);
+}
+.clara-msg-role {
+  font-size: 0.78rem;
+  font-weight: 700;
+  opacity: 0.8;
+  margin-bottom: 3px;
+}
+.clara-composer textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
+.clara-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+.clara-list .clara-item {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: #fff;
+}
+.clara-item-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.clara-badges {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.clara-item-msg {
+  margin: 4px 0;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+}
+.clara-item-meta {
+  font-size: 0.86rem;
+  color: var(--muted);
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
