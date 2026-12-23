@@ -94,17 +94,28 @@
       if (!(r.data || []).length) ul.appendChild(el("li", null, "No online payments yet."));
     });
   }
+  // Processing fee preview (the server recalculates it). The resident picks bank or card here, before Stripe opens.
+  var F = window.SCFees;
+  function payPreview() {
+    var amt = Number($("pay-amt").value.replace(/[$,\s]/g, ""));
+    if (!F || !isFinite(amt) || amt < 1 || amt > 10000) { if ($("paysum")) $("paysum").hidden = true; return; }
+    F.summary($("paysum"), [["Rent", Math.round(amt * 100)]], F.chosen("paymethod"));
+  }
+  $("pay-amt").addEventListener("input", payPreview);
+  document.querySelectorAll('input[name="paymethod"]').forEach(function (r) { r.addEventListener("change", payPreview); });
   $("paybtn").addEventListener("click", function () {
     err("payerr"); $("paymsg").textContent = "";
     var amt = Number($("pay-amt").value.replace(/[$,\s]/g, ""));
     if (!isFinite(amt) || amt < 1 || amt > 10000) { err("payerr", "Type an amount between $1 and $10,000."); return; }
+    var method = F ? F.chosen("paymethod") : "";
+    if (!method) { err("payerr", "Choose bank account (ACH) or credit/debit card."); return; }
     $("paybtn").disabled = true;
     sb.auth.getSession().then(function (r) {
       var sess = r.data && r.data.session;
       if (!sess) { location.reload(); return; }
       return fetch(C.FUNCTIONS_URL.replace(/\/$/, "") + "/create-checkout", {
         method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + sess.access_token, apikey: C.SUPABASE_PUBLISHABLE_KEY },
-        body: JSON.stringify({ kind: "rent", amount: amt })
+        body: JSON.stringify({ kind: "rent", amount: amt, payment_method_choice: method })
       }).then(function (x) { return x.json().catch(function () { return {}; }).then(function (d) { return { ok: x.ok, d: d }; }); })
         .then(function (x) {
           if (!x.ok || !x.d.url) { err("payerr", x.d.error || "Could not start the payment. Please call the office."); $("paybtn").disabled = false; return; }

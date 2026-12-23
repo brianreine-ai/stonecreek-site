@@ -33,7 +33,7 @@
   <div class="box warn"><strong>TEST MODE.</strong> Online payments run on Stripe's test system. No real money moves. Use test card 4242 4242 4242 4242 (any future date, any 3 digits, any ZIP). Test payments never change a lease balance or QuickBooks.</div>
 
   <div class="card"><h2>Make a payment link for a resident</h2>
-   <p class="hint">Pick the lease and amount, then copy the link and give it to the resident yourself. This page sends no email or text. The resident pays on Stripe's secure page by card or bank account (ACH).</p>
+   <p class="hint">Pick the lease and amount, then copy the link and give it to the resident yourself. This page sends no email or text. The link opens our payment page, where the resident chooses bank account (ACH) or card, sees the processing fee and total, and then pays on Stripe's secure page.</p>
    <div class="toolbar">
     <label for="pprop" class="lab">Property</label>
     <select id="pprop"><option value="">All properties</option></select>
@@ -49,7 +49,7 @@
    </div>
    <div class="err" id="perr" hidden></div>
    <div id="presult" hidden>
-    <p class="hint">Payment link (works once, expires in 24 hours):</p>
+    <p class="hint">Payment link (give it to the resident; it can be used until it is paid, for up to 7 days):</p>
     <div class="linkbox" id="plink"></div>
     <p><button type="button" class="btn btn-ghost" id="pcopy">Copy link</button> <a class="btn btn-ghost" id="popen" target="_blank" rel="noopener noreferrer">Open it</a></p>
    </div>
@@ -80,6 +80,7 @@
 <script src="../../assets/vendor/supabase-js-2.120.0.umd.js"></script>
 <script src="../../assets/sc-common.js"></script>
 <script src="../../assets/staff-nav.js"></script>
+<script src="../../assets/payfees.js"></script>
 <script src="../../assets/payments.js"></script>
 <script src="../../assets/usage-log.js"></script>
 </body>

@@ -204,6 +204,7 @@
 </footer>
 
 <script src="../assets/config.js"></script>
+<script src="../assets/payfees.js"></script>
 <script src="../assets/forms.js"></script>
 <script>
 (function(){
@@ -265,12 +266,15 @@
       if(payOn&&feeCents>0){
         var pb=document.createElement('div');pb.className='box';
         pb.innerHTML='<p><strong>Last step: pay '+(adminCents?S.esc(usd(feeCents+adminCents))+': the '+S.esc(usd(feeCents))+' application fee and the '+S.esc(usd(adminCents))+' administrative fee.':'the '+S.esc(usd(feeCents))+' application fee.')+'</strong> You will go to Stripe\'s secure page. We never see or store your card number.</p>';
+        var psum=document.createElement('div');psum.className='feesum';
+        if(window.SCFees){var fl=[['Application fee',feeCents]];if(adminCents)fl.push(['Administrative fee',adminCents]);window.SCFees.summary(psum,fl,'card');pb.appendChild(psum)}
+        var pc=document.createElement('p');pc.className='hint';pc.textContent='Paid by credit or debit card. The card processing fee is shown above and listed as its own line on the Stripe page.';pb.appendChild(pc);
         var pbtn=document.createElement('button');pbtn.type='button';pbtn.className='btn btn-primary';pbtn.textContent=adminCents?'Pay application and administrative fees':'Pay application fee';
         var pmsg=document.createElement('div');pmsg.className='err';pmsg.hidden=true;
         pbtn.addEventListener('click',async function(){
           pbtn.disabled=true;pmsg.hidden=true;
           try{
-            var rr=await fetch(C.FUNCTIONS_URL.replace(/\/$/,'')+'/create-checkout',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({kind:'application_fee',application_ref:r.reference,email:payload.email})});
+            var rr=await fetch(C.FUNCTIONS_URL.replace(/\/$/,'')+'/create-checkout',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({kind:'application_fee',application_ref:r.reference,email:payload.email,payment_method_choice:'card'})});
             var dd={};try{dd=await rr.json()}catch(e){}
             if(!rr.ok||!dd.url) throw new Error(dd.error||'We could not start the payment. Please call the office.');
             location.href=dd.url;

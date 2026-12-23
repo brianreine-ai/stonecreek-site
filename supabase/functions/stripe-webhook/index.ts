@@ -27,14 +27,14 @@ async function payInfo(db: Db, piId: string | null): Promise<{ method: string | 
   };
 }
 
-async function findRow(db: Db, session: any): Promise<{ id: string; status: string; application_id: string | null; kind: string } | null> {
+async function findRow(db: Db, session: any): Promise<{ id: string; status: string; application_id: string | null; kind: string; stripe_checkout_session_id: string | null } | null> {
   const spId = session?.metadata?.sp_id ?? session?.client_reference_id;
   if (spId) {
-    const { data } = await db.from("stripe_payments").select("id, status, application_id, kind").eq("id", spId).maybeSingle();
+    const { data } = await db.from("stripe_payments").select("id, status, application_id, kind, stripe_checkout_session_id").eq("id", spId).maybeSingle();
     if (data) return data;
   }
   if (session?.id) {
-    const { data } = await db.from("stripe_payments").select("id, status, application_id, kind").eq("stripe_checkout_session_id", session.id).maybeSingle();
+    const { data } = await db.from("stripe_payments").select("id, status, application_id, kind, stripe_checkout_session_id").eq("stripe_checkout_session_id", session.id).maybeSingle();
     if (data) return data;
   }
   return null;
@@ -86,6 +86,9 @@ async function handle(db: Db, ev: any) {
     case "checkout.session.expired": {
       const row = await findRow(db, o);
       if (!row || row.status !== "pending") return;
+      // A staff payment link can replace its Stripe session when the resident switches bank/card. Expiring the OLD session
+      // must not expire the payment itself.
+      if (row.stripe_checkout_session_id && o.id && row.stripe_checkout_session_id !== o.id) return;
       await db.from("stripe_payments").update({ status: "expired", last_stripe_event_id: ev.id }).eq("id", row.id);
       return;
     }

@@ -25,7 +25,7 @@
     kpi("Processing", String(rows.filter(function (r) { return r.status === "processing"; }).length));
     kpi("Not finished", String(rows.filter(function (r) { return r.status === "pending"; }).length));
     var h = $("payhead"); h.textContent = "";
-    ["Date (CT)", "Who", "Type", "Amount", "Status", "Method", "Stripe payment id", "Mode"].forEach(function (t, i) { h.appendChild(el("th", i === 3 ? "num" : "", t)); });
+    ["Date (CT)", "Who", "Type", "Amount", "Proc. fee", "Status", "Method", "Stripe payment id", "Mode"].forEach(function (t, i) { h.appendChild(el("th", i === 3 ? "num" : "", t)); });
     var tb = $("paybody"); tb.textContent = "";
     list.forEach(function (r) {
       var tr = el("tr");
@@ -33,6 +33,7 @@
       var who = el("td", "wrapnote", (r.payer_name || "") + (r.payer_email ? " · " + r.payer_email : "")); tr.appendChild(who);
       tr.appendChild(el("td", "", (KIND[r.kind] || r.kind) + (r.initiated_by === "staff" ? " (staff link)" : "")));
       tr.appendChild(el("td", "num", usd(r.amount_cents) + (r.amount_refunded_cents ? " (refunded " + usd(r.amount_refunded_cents) + ")" : "")));
+      tr.appendChild(el("td", "num", r.processing_fee_cents ? usd(r.processing_fee_cents) : ""));
       var st = el("td"); st.appendChild(el("span", "badge " + (BADGE[r.status] || ""), STATUS[r.status] || r.status)); if (r.failure_message) st.appendChild(el("div", "hint", r.failure_message)); tr.appendChild(st);
       tr.appendChild(el("td", "", r.method === "us_bank_account" ? "Bank (ACH)" : r.method === "card" ? "Card" : ""));
       tr.appendChild(el("td", "", r.stripe_payment_intent_id || ""));
@@ -43,7 +44,7 @@
   }
 
   function load() {
-    (window.SCNav ? window.SCNav.pvq : function (q) { return q; })(sb.from("stripe_payments").select("id, created_at, paid_at, kind, description, amount_cents, amount_refunded_cents, status, method, livemode, initiated_by, payer_name, payer_email, stripe_payment_intent_id, stripe_checkout_session_id, failure_message, is_preview"))
+    (window.SCNav ? window.SCNav.pvq : function (q) { return q; })(sb.from("stripe_payments").select("id, created_at, paid_at, kind, description, amount_cents, amount_refunded_cents, processing_fee_cents, status, method, livemode, initiated_by, payer_name, payer_email, stripe_payment_intent_id, stripe_checkout_session_id, failure_message, is_preview"))
       .order("created_at", { ascending: false }).limit(1000).then(function (r) {
         if (r.error) { $("msg").textContent = "Could not load payments."; return; }
         rows = r.data || []; render();

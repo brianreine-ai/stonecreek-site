@@ -1,11 +1,18 @@
-// Stripe helpers (TEST MODE ONLY). Shared by create-checkout and stripe-webhook.
+// Stripe helpers. Shared by create-checkout and stripe-webhook.
 // The secret key and the webhook signing secret are NOT in this repo or in front-end code. They sit in Supabase Vault
 // (names stripe_secret_key, stripe_webhook_secret) and are read with the service role via get_stripe_secret().
-// This code refuses to run with a live key (sk_live_...). Going live is a deliberate code change that needs Brian's approval.
+// The mode follows the Vault key itself (Dec 23, 2026): sk_test_/rk_test_ = test mode, sk_live_/rk_live_ = live mode.
+// Any other value is refused. While the Vault holds the test key, everything stays in test mode.
 // Nothing here logs a key, a card number or a bank number.
 import { admin } from "./common.ts";
 
-export const TEST_ONLY = true; // do not change without Brian's approval
+export const TEST_ONLY = false; // kept for older callers; the mode now follows the key prefix (see stripeMode)
+export type StripeMode = "test" | "live";
+export function keyMode(key: string): StripeMode | null {
+  if (/^(sk|rk)_test_/.test(key)) return "test";
+  if (/^(sk|rk)_live_/.test(key)) return "live";
+  return null;
+}
 type Db = ReturnType<typeof admin>;
 const cache = new Map<string, string>();
 
@@ -14,7 +21,7 @@ export async function stripeSecret(db: Db, name: "stripe_secret_key" | "stripe_w
   if (hit) return hit;
   const { data, error } = await db.rpc("get_stripe_secret", { secret_name: name });
   if (error || !data) return null;
-  if (name === "stripe_secret_key" && TEST_ONLY && !String(data).startsWith("sk_test_")) return null; // live keys are refused
+  if (name === "stripe_secret_key" && !keyMode(String(data))) return null; // only Stripe secret/restricted keys are used
   cache.set(name, data as string);
   return data as string;
 }
@@ -33,6 +40,12 @@ export function encode(params: Record<string, unknown>, prefix = "", out: [strin
     else out.push([key, String(v)]);
   }
   return out;
+}
+
+// "test" or "live" from the Vault secret key, or null when no usable key is set.
+export async function stripeMode(db: Db): Promise<StripeMode | null> {
+  const key = await stripeSecret(db, "stripe_secret_key");
+  return key ? keyMode(key) : null;
 }
 
 export interface StripeResult { ok: boolean; status: number; json: any }

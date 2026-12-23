@@ -37,8 +37,22 @@
   <p class="hint">Type the reference number you got when you applied (like A-12) and the email on your application. You will go to Stripe's secure page. We never see or store your card number.</p>
   <div class="field"><label for="ref" class="lab">Reference number</label><input type="text" id="ref" maxlength="20" autocomplete="off" placeholder="A-12"></div>
   <div class="field"><label for="email" class="lab">Email on your application</label><input type="email" id="email" maxlength="200" autocomplete="email"></div>
+  <div class="feesum" id="appsum" hidden aria-live="polite"></div>
   <div id="error" class="err" role="alert" hidden></div>
   <div class="actions"><button type="button" class="btn btn-primary" id="go">Continue to payment</button></div>
+ </section>
+
+ <section id="linkpay" hidden>
+  <h1>Pay Stone Creek Apartments</h1>
+  <p class="hint" id="linkdesc"></p>
+  <p class="hint">Choose how you want to pay. You will see the processing fee and total here, then go to Stripe's secure page. We never see or store your card or bank number. Bank payments can take a few business days to clear.</p>
+  <fieldset class="paychoice"><legend>How do you want to pay?</legend>
+    <label><input type="radio" name="linkmethod" value="us_bank_account"> Bank account (ACH): fee 0.8%, max $5</label>
+    <label><input type="radio" name="linkmethod" value="card"> Credit or debit card: fee 2.9% + $0.30</label>
+   </fieldset>
+   <div class="feesum" id="linksum" hidden aria-live="polite"></div>
+  <div id="linkerr" class="err" role="alert" hidden></div>
+  <div class="actions"><button type="button" class="btn btn-primary" id="linkgo" disabled>Continue to payment</button></div>
  </section>
 </main>
 
@@ -48,6 +62,7 @@
  </div>
 </footer>
 <script src="../assets/config.js"></script>
+<script src="../assets/payfees.js"></script>
 <script src="../assets/pay.js"></script>
 </body>
 </html>
