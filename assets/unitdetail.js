@@ -20,7 +20,12 @@
     var p = $("unitpanel"), b = $("up-body"); b.textContent = ""; p.hidden = false;
     var label = S.unitLabel(r.building, r.unit_number);
     var h = el("h1", null, "Unit " + label); h.id = "up-title"; b.appendChild(h);
-    b.appendChild(el("p", "lead", [r.property_name, r.building, r.floor_plan, r.sq_ft ? Number(r.sq_ft).toLocaleString("en-US") + " sq ft" : "", (r.bedrooms != null ? r.bedrooms + " bd / " + r.bathrooms + " ba" : ""), r.status === "vacant" ? "Vacant" : "Occupied"].filter(Boolean).join("  ·  ")));
+    var lead = el("p", "lead", [r.property_name, r.building, r.floor_plan, r.sq_ft ? Number(r.sq_ft).toLocaleString("en-US") + " sq ft" : "", (r.bedrooms != null ? r.bedrooms + " bd / " + r.bathrooms + " ba" : ""), r.status === "vacant" ? "Vacant" : "Occupied"].filter(Boolean).join("  ·  "));
+    b.appendChild(lead);
+    if (r.property_id) sb.from("properties").select("owning_entity").eq("id", r.property_id).maybeSingle().then(function (o) {
+      var oe = o.data && o.data.owning_entity; if (!oe || !b.contains(lead)) return;
+      lead.textContent = lead.textContent + "  ·  Owner: " + oe;
+    });
     var uid = r.unit_id || r.id;
     if (uid && /^[0-9a-f-]{36}$/i.test(uid)) {
       var full = el("a", "btn btn-ghost", "Full unit page: ledger, receipts, deposits, lease history");

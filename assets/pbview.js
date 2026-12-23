@@ -124,6 +124,31 @@
 
   // ---------- render ----------
   var state = { tab: null, rows: [], cols: [], sort: null, dir: 1, q: "" };
+  // Property filter on the Occupancy page (Dec 22 2026). Rows are tagged with their unit's property;
+  // PropertyBoss rows that belong to no other property are Stone Creek apartments.
+  var unitProp = null, propNames = {};
+  function loadUnitProps() {
+    if (PAGE !== "occupancy") return Promise.resolve();
+    return SC.sb.from("units").select("id,property_id").limit(2000).then(function (u) {
+      unitProp = {}; (u.data || []).forEach(function (x) { unitProp[x.id] = x.property_id; });
+      return SC.sb.from("properties").select("id,name,sort_order").order("sort_order").then(function (p) {
+        var s = $("fprop"); if (!s) return;
+        (p.data || []).forEach(function (x) { propNames[x.id] = x.name; if (s.options.length < 99 && ![].some.call(s.options, function (o) { return o.value === x.id; })) SC.option(s, x.id, x.name); });
+      });
+    }, function () { unitProp = {}; });
+  }
+  function rowProp(r) {
+    if (r._prop_id) return r._prop_id;
+    if (r.unit_id && unitProp && unitProp[r.unit_id]) return unitProp[r.unit_id];
+    var t = String(r.unit_key || r.unit_text || (r.data && (r.data.unit_text || r.data.property || r.data.unit)) || "");
+    var ids = Object.keys(propNames);
+    for (var i = 0; i < ids.length; i++) { var n = propNames[ids[i]]; if (ids[i] !== SCP && n && t.toLowerCase().indexOf(n.toLowerCase().replace(/ rd$/, "")) === 0) return ids[i]; }
+    return SCP;
+  }
+  function propRows(rows) {
+    var s = PAGE === "occupancy" ? $("fprop") : null, pf = s ? s.value : "";
+    return pf ? rows.filter(function (r) { return rowProp(r) === pf; }) : rows;
+  }
   function source(res, tab) {
     var s = $("source"); s.textContent = "";
     if (res.rep) {
@@ -146,7 +171,7 @@
       th.appendChild(h);
     });
     var q = state.q.toLowerCase();
-    var rows = state.rows.filter(function (r) {
+    var rows = propRows(state.rows).filter(function (r) {
       if (!q) return true;
       return cols.some(function (c) { return fmt(val(r, c.k), c.t).toLowerCase().indexOf(q) >= 0; });
     });
@@ -205,7 +230,7 @@
   }
   function csv() {
     var cols = state.cols, lines = [cols.map(function (c) { return c.l; })];
-    state.rows.forEach(function (r) { lines.push(cols.map(function (c) { return fmt(val(r, c.k), c.t === "money" ? "num" : c.t); })); });
+    propRows(state.rows).forEach(function (r) { lines.push(cols.map(function (c) { return fmt(val(r, c.k), c.t === "money" ? "num" : c.t); })); });
     var text = lines.map(function (l) { return l.map(function (x) { x = String(x == null ? "" : x); return /[",\n]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; }).join(","); }).join("\n");
     var a = el("a"); a.href = URL.createObjectURL(new Blob([text], { type: "text/csv" })); a.download = (PAGE + "-" + (state.tab && state.tab.id) + "-" + SC.todayISO() + ".csv"); document.body.appendChild(a); a.click(); a.remove();
   }
@@ -595,8 +620,9 @@
       // Owner books: staff_owner_view can read but not export.
       if (cfg.owner) SC.sb.rpc("is_owner").then(function (o) { if (!(o && o.data === true)) $("csv").hidden = true; });
       $("refresh").addEventListener("click", function () { latestCache = {}; openTab(state.tab); });
+      if ($("fprop")) $("fprop").addEventListener("change", function () { if (state.rows.length) draw(); });
       var want = location.hash.slice(1), first = cfg.tabs.filter(function (t) { return t.id === want; })[0] || cfg.tabs[0];
-      openTab(first);
+      loadUnitProps().then(function () { openTab(first); }, function () { openTab(first); });
     });
   });
 })();

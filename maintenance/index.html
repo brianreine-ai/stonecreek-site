@@ -45,7 +45,7 @@
    <legend>Who and where</legend>
    <div class="row two">
     <div class="field"><label for="reporter_name">Your name *</label><input type="text" id="reporter_name" autocomplete="name" maxlength="120" required></div>
-    <div class="field"><label for="unit">Building and apartment number *</label><input type="text" id="unit" maxlength="40" placeholder="e.g. Building 4, Apt 204" required></div>
+    <div class="field"><label for="unit">Building and apartment number, or house address *</label><input type="text" id="unit" maxlength="40" placeholder="e.g. Building 4, Apt 204 or 56327 Frank Pichon Rd" required></div>
    </div>
    <div class="row two">
     <div class="field"><label for="phone">Phone *</label><input type="tel" id="phone" autocomplete="tel" maxlength="30" required></div>
@@ -175,7 +175,7 @@
 
   btn.addEventListener('click',async function(){
     err.hidden=true;
-    if(!v('reporter_name')||!v('unit')||!v('phone')||!v('category')||v('description').length<5) return fail('Please fill in your name, apartment, phone, the problem type and a short description.');
+    if(!v('reporter_name')||!v('unit')||!v('phone')||!v('category')||v('description').length<5) return fail('Please fill in your name, apartment or house address, phone, the problem type and a short description.');
     var payload={
       website:$('#website').value,reporter_name:v('reporter_name'),unit:v('unit'),phone:v('phone'),email:v('email'),
       category:v('category'),urgency:v('urgency'),description:v('description'),

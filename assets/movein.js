@@ -84,14 +84,17 @@
     ]).then(function (a) {
       if (a[0].error) { $("listmsg").textContent = "Could not load checklists."; return; }
       rows = a[0].data || []; units = a[1].data || []; apps = a[2].data || []; tours = a[3].data || []; leases = a[4].data || []; props = a[5].data || [];
+      var fps = $("fprop");
+      if (fps && fps.options.length <= 1) props.forEach(function (p) { S.option(fps, p.id, p.name); });
       renderList();
     });
   }
 
   function renderList() {
-    var q = ($("q").value || "").toLowerCase().trim(), f = $("fstatus").value;
+    var q = ($("q").value || "").toLowerCase().trim(), f = $("fstatus").value, pf = $("fprop") ? $("fprop").value : "";
     var ul = $("list"); ul.textContent = "";
     var show = rows.filter(function (r) {
+      if (pf) { var ru = unitById(r.unit_id); var rp = r.property_id || (ru && ru.property_id) || "738c2aee-0299-40fc-819f-7af72467b380"; if (rp !== pf) return false; }
       if (f === "active" && !(r.status === "open" || r.status === "approved")) return false;
       if (f === "withdrawn" && !(r.status === "withdrawn" || r.status === "canceled")) return false;
       if (["open", "approved", "moved_in", "denied"].indexOf(f) >= 0 && r.status !== f) return false;
@@ -509,6 +512,7 @@
     $("refresh").addEventListener("click", loadAll);
     $("q").addEventListener("input", renderList);
     $("fstatus").addEventListener("change", renderList);
+    if ($("fprop")) $("fprop").addEventListener("change", renderList);
     $("back").addEventListener("click", function () { location.hash = ""; });
     window.addEventListener("hashchange", route);
     loadAll().then(route);

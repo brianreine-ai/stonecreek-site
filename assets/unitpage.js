@@ -72,6 +72,7 @@
     facts(top, [["Status", u.status], ["Floor plan", u.floor_plan], ["Bedrooms", u.bedrooms], ["Baths", u.bathrooms], ["Square feet", u.sq_ft],
                 ["Market rent", u.market_rent != null ? SC.money(u.market_rent) : ""], ["Lease", cur ? SC.day(cur.start_date) + " to " + SC.day(cur.end_date) : "No current lease"],
                 ["Lease rent", cur && cur.lease_rent != null ? SC.money(cur.lease_rent) : ""], ["Deposit held", cur && cur.deposit_held != null ? SC.money(cur.deposit_held) : ""],
+                ["Owner", u._owner || ""],
                 ["Balance", cur && cur.balance != null ? SC.money(cur.balance) + (Number(cur.balance) < 0 ? " (prepaid credit)" : "") + (cur.balance_as_of ? " (as of " + SC.day(cur.balance_as_of) + ")" : "") : ""], ["Notes", u.notes]]);
     // Website leases: countersigned lease, and move-in recorded on the move-in checklist. Shown here; PropertyBoss data is not changed.
     if (["admin", "manager"].indexOf(role) >= 0) {
@@ -256,7 +257,12 @@
     if (!pre) { $("udbody").appendChild(el("div", "box warn", "Open a unit from Tenants or Rent collection.")); return; }
     pre.then(function (r) {
       if (r.error || !r.data || !r.data.unit) { $("udbody").appendChild(el("div", "box warn", "Could not load this unit.")); return; }
-      render(r.data);
+      var d = r.data, pid = d.unit.property_id;
+      if (!pid) { render(d); return; }
+      // Owner of the property (Cypress Developers LLC / Colette Reine). Name only, never bank details.
+      SC.sb.from("properties").select("owning_entity").eq("id", pid).maybeSingle().then(function (o) {
+        d.unit._owner = (o.data && o.data.owning_entity) || ""; render(d);
+      }, function () { render(d); });
     });
   });
 })();

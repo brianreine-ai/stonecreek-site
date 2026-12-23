@@ -51,12 +51,27 @@
   }
 
   function loadLeases() {
-    sb.from("rent_roll").select("lease_id, building, unit_number, primary_resident, lease_rent, deposit_held, property_name").not("lease_id", "is", null).order("building").order("unit_number").limit(1000).then(function (r) {
+    sb.from("rent_roll").select("lease_id, property_id, building, unit_number, primary_resident, lease_rent, deposit_held, property_name").not("lease_id", "is", null).order("building").order("unit_number").limit(1000).then(function (r) {
       leases = (r.data || []).filter(function (x) { return x.primary_resident; });
       leases.sort(function (a, b) { return S.unitLabel(a.building, a.unit_number).localeCompare(S.unitLabel(b.building, b.unit_number), undefined, { numeric: true }); });
-      var sel = $("please");
-      leases.forEach(function (x) { S.option(sel, x.lease_id, S.unitLabel(x.building, x.unit_number) + "  ·  " + x.primary_resident); });
+      var ps = $("pprop");
+      if (ps && ps.options.length <= 1) {
+        var seen = {}; leases.forEach(function (x) { if (x.property_id && !seen[x.property_id]) { seen[x.property_id] = x.property_name; S.option(ps, x.property_id, x.property_name); } });
+        ps.addEventListener("change", fillPicker);
+      }
+      fillPicker();
     });
+  }
+  // Property filter on the lease picker (Dec 22 2026): pick a property to narrow the units / houses listed.
+  function fillPicker() {
+      var sel = $("please"), pf = $("pprop") ? $("pprop").value : "", cur = sel.value;
+      sel.textContent = ""; S.option(sel, "", "Choose a unit...");
+      leases.filter(function (x) { return !pf || x.property_id === pf; }).forEach(function (x) {
+        var house = x.property_name && x.property_name !== "Stone Creek Apartments";
+        S.option(sel, x.lease_id, (house ? x.property_name + "  ·  " : "") + S.unitLabel(x.building, x.unit_number) + "  ·  " + x.primary_resident);
+      });
+      sel.value = cur;
+      if (sel.value !== cur) sel.value = "";
   }
   function suggest() {
     var l = leases.filter(function (x) { return x.lease_id === $("please").value; })[0], k = $("pkind").value;

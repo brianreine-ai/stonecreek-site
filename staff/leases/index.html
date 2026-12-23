@@ -54,7 +54,8 @@
    <fieldset>
     <legend>2. Apartment and terms</legend>
     <div class="row two">
-     <div class="field"><label for="unit">Apartment</label><select id="unit"></select></div>
+     <div class="field"><label for="fprop-unit">Property</label><select id="fprop-unit"><option value="">All properties</option></select></div>
+     <div class="field"><label for="unit">Apartment or house</label><select id="unit"></select></div>
      <div class="field"><label for="kind">Lease type</label><select id="kind"><option value="new">New lease</option><option value="renewal">Renewal</option></select></div>
     </div>
     <div class="row two">
@@ -87,7 +88,7 @@
   </form>
 
   <h2>Leases written on the website</h2>
-  <div class="toolbar"><label for="lfilter">Show</label> <select id="lfilter"><option value="all">All</option><option value="draft">Drafts</option><option value="out">Out for signing</option><option value="signed">Signed</option></select> <button type="button" class="btn btn-ghost" id="refresh">Reload list</button></div>
+  <div class="toolbar"><label for="fprop" class="lab">Property</label> <select id="fprop"><option value="">All properties</option></select> <label for="lfilter">Show</label> <select id="lfilter"><option value="all">All</option><option value="draft">Drafts</option><option value="out">Out for signing</option><option value="signed">Signed</option></select> <button type="button" class="btn btn-ghost" id="refresh">Reload list</button></div>
   <div id="listmsg" class="hint" aria-live="polite"></div>
   <ul id="list" class="list"></ul>
   <div id="auditbox" hidden><h3 id="audith">Audit trail</h3><div class="tablewrap"><table class="rr" id="audittbl"><thead><tr><th>When</th><th>Event</th><th>Who</th><th>IP address</th><th>Detail</th></tr></thead><tbody></tbody></table></div></div>
