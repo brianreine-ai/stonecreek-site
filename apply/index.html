@@ -268,7 +268,7 @@
         pb.innerHTML='<p><strong>Last step: pay '+(adminCents?S.esc(usd(feeCents+adminCents))+': the '+S.esc(usd(feeCents))+' application fee and the '+S.esc(usd(adminCents))+' administrative fee.':'the '+S.esc(usd(feeCents))+' application fee.')+'</strong> You will go to Stripe\'s secure page. We never see or store your card number.</p>';
         var psum=document.createElement('div');psum.className='feesum';
         if(window.SCFees){var fl=[['Application fee',feeCents]];if(adminCents)fl.push(['Administrative fee',adminCents]);window.SCFees.summary(psum,fl,'card');pb.appendChild(psum)}
-        var pc=document.createElement('p');pc.className='hint';pc.textContent='Paid by credit or debit card. The card processing fee is shown above and listed as its own line on the Stripe page.';pb.appendChild(pc);
+        var pc=document.createElement('p');pc.className='hint';pc.textContent='Paid by credit or debit card. No card processing fee is added.';pb.appendChild(pc);
         var pbtn=document.createElement('button');pbtn.type='button';pbtn.className='btn btn-primary';pbtn.textContent=adminCents?'Pay application and administrative fees':'Pay application fee';
         var pmsg=document.createElement('div');pmsg.className='err';pmsg.hidden=true;
         pbtn.addEventListener('click',async function(){

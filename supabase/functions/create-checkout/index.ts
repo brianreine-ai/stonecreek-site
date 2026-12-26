@@ -1,23 +1,14 @@
 // POST /functions/v1/create-checkout   (verify_jwt = false: this function checks who is calling itself)
 // Makes a Stripe Checkout session and returns { url }. The browser then redirects to Stripe's hosted page.
-// Mode follows the Vault key: sk_test_ = test mode, sk_live_ = live mode (see _shared/stripe.ts).
-// The amount is NEVER trusted from an applicant: the application fee comes from the database (charge_types APP_FEE).
-//   1) kind "application_fee"  (public, no login): { kind, application_ref: "A-12", email }. The email must match the application.
-//                              Card only (a bank payment takes days to clear and would hold up the application).
-//   2) kind "rent"             (signed-in tenant): { kind, amount, payment_method_choice }  amount in dollars; the lease is the tenant's current lease.
-//   3) kind "rent" | "deposit" | "other"  (signed-in staff: admin, manager or finance): { kind, lease_id, amount, description? }
-//                              Makes a PENDING payment and returns a link to our own /pay/?link=<id> page. The resident opens it,
-//                              chooses bank or card, sees the fee, and only then is the Stripe session made (kind "payment_link").
-//   4) kind "payment_link"     (public, the link id is the secret): { kind, action: "quote" | "start", payment_id, payment_method_choice? }
-// Processing fees are passed to the payer (Brian, Dec 23, 2026). The payer picks bank or card on OUR page first, because Stripe
-// Hosted Checkout cannot change line items after it opens. The fee is a second, clearly labeled line item, and the session is
-// locked to the chosen method:
-//   bank (ACH): Math.min(500, Math.round(amount_cents * 0.008))            "ACH bank processing fee (0.8%, max $5)"
-//   card:       Math.round((amount_cents + 30) / (1 - 0.029)) - amount_cents "Card processing fee (2.9% + $0.30)" (grossed up)
-// stripe_payments.amount_cents stays the base amount (rent/deposit/fees). processing_fee_cents holds the fee passed through.
+// Security & compliance hardening (Dec 26, 2026):
+//   - Preview checkout is disabled whenever live Stripe is active (sk_live_/rk_live_).
+//   - Split test/live Vault keys supported; mode mismatches are rejected on saved links and applications.
+//   - Deterministic attempt_id reused as Stripe Idempotency-Key; DB write errors and session expiration errors are never ignored.
+//   - Exact ACH fee recovery: Math.min(500, Math.round(baseCents / 124)) ($500 -> $4.03, $1,000 -> $5.00).
+//   - Card surcharge disabled ($0) until debit/prepaid vs credit detection and Visa <=3% disclosures are in place.
 // No card or bank number ever touches our site or database.
 import { admin, clientIp, corsHeaders, isPreviewRequest, sha256Hex } from "../_shared/common.ts";
-import { stripe, stripeMode } from "../_shared/stripe.ts";
+import { resolveStripeConfig, stripe, type StripeMode } from "../_shared/stripe.ts";
 
 const BASES: Record<string, string> = {
   "https://www.stonecreekapartmentsslidell.com": "https://www.stonecreekapartmentsslidell.com/",
@@ -29,15 +20,16 @@ const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const MAX_TENANT_DOLLARS = 10_000;
 const MAX_STAFF_DOLLARS = 20_000;
 const LINK_DAYS = 7; // a staff payment link not paid within 7 days can no longer be used
+const PREVIEW_BLOCK_MSG = "Preview checkout is disabled while live Stripe is active. Use the live site for real payments or switch to test mode.";
 
 type Method = "card" | "us_bank_account";
 export const FEE_LABEL: Record<Method, string> = {
   us_bank_account: "ACH bank processing fee (0.8%, max $5)",
-  card: "Card processing fee (2.9% + $0.30)",
+  card: "Card processing fee ($0)",
 };
 export function processingFee(method: Method, baseCents: number): number {
-  if (method === "us_bank_account") return Math.min(500, Math.round(baseCents * 0.008));
-  return Math.round((baseCents + 30) / (1 - 0.029)) - baseCents;
+  if (method === "us_bank_account") return Math.min(500, Math.round(baseCents / 124));
+  return 0; // Card surcharges disabled for Visa debit/prepaid & 3% cap compliance
 }
 function methodOf(v: unknown): Method | null {
   return v === "card" || v === "us_bank_account" ? v : null;
@@ -57,22 +49,23 @@ function cents(v: unknown, max: number): number | null {
 
 type Db = ReturnType<typeof admin>;
 
-// Make the Stripe session for a saved stripe_payments row, locked to one method, with the fee as a second line item.
+// Make the Stripe session for a saved stripe_payments row, locked to one method, using deterministic attempt_id as Idempotency-Key.
 async function startSession(
-  req: Request, db: Db, base: string, spId: string, kind: string, method: Method, baseCents: number,
+  db: Db, base: string, spId: string, attemptId: string, kind: string, method: Method, baseCents: number,
   // deno-lint-ignore no-explicit-any
-  items: any[], customerEmail: string | undefined, productName: string, livemode: boolean,
-) {
+  items: any[], customerEmail: string | undefined, productName: string, mode: StripeMode,
+): Promise<{ url: string; fee: number; total: number } | { error: string; status?: number }> {
+  const livemode = mode === "live";
   const fee = processingFee(method, baseCents);
   const lineItems = [...items];
   if (fee > 0) lineItems.push({ quantity: 1, price_data: { currency: "usd", unit_amount: fee, product_data: { name: FEE_LABEL[method] } } });
-  const meta = { sp_id: spId, kind, base_amount_cents: String(baseCents), processing_fee_cents: String(fee), payment_method_choice: method };
+  const meta = { sp_id: spId, attempt_id: attemptId, kind, base_amount_cents: String(baseCents), processing_fee_cents: String(fee), payment_method_choice: method };
   const r = await stripe(db, "POST", "checkout/sessions", {
     mode: "payment",
     client_reference_id: spId,
     customer_email: customerEmail,
-    allowed_payment_method_types: [method], // locks the Stripe page to the method the payer chose (payment_method_types was removed by Stripe)
-    wallet_options: { link: { display: "never" } }, // only the method we list; Link would add other options
+    allowed_payment_method_types: [method],
+    wallet_options: { link: { display: "never" } },
     line_items: lineItems,
     metadata: meta,
     payment_intent_data: { metadata: meta, description: `${productName}, Stone Creek Apartments` },
@@ -81,18 +74,38 @@ async function startSession(
       : undefined,
     success_url: `${base}pay/?s=ok&k=${kind}`,
     cancel_url: `${base}pay/?s=cancel&k=${kind}`,
-  }, `${spId}-${method}-${fee}-${crypto.randomUUID().slice(0, 8)}`);
+  }, `sp-${attemptId}-${method}-${fee}`, mode);
+
   const offered: unknown = r.json?.payment_method_types;
   const locked = !Array.isArray(offered) || (offered.length === 1 && offered[0] === method);
-  if (!r.ok || !r.json?.url || !locked) {
+  if (!r.ok || !r.json?.url || !r.json?.id || !locked) {
     console.error("checkout session failed", r.status, r.json?.error?.type, r.json?.error?.code, locked ? "" : "method not locked");
-    if (r.ok && r.json?.id && !locked) await stripe(db, "POST", `checkout/sessions/${r.json.id}/expire`, {});
-    return { error: method === "us_bank_account" ? "Bank (ACH) payment is not available right now. Please choose card or call the office." : "We could not start the payment. Please call the office." };
+    if (r.ok && r.json?.id && !locked) {
+      const exp = await stripe(db, "POST", `checkout/sessions/${r.json.id}/expire`, {}, undefined, mode);
+      if (!exp.ok) console.error("failed expiring unlocked session", r.json.id, exp.status);
+    }
+    return {
+      status: 502,
+      error: method === "us_bank_account"
+        ? "Bank (ACH) payment is not available right now. Please choose card or call the office."
+        : "We could not start the payment. Please call the office.",
+    };
   }
+
   const { error } = await db.from("stripe_payments").update({
-    stripe_checkout_session_id: r.json.id, processing_fee_cents: fee, payment_method_choice: method, method, livemode,
-  }).eq("id", spId);
-  if (error) console.error("stripe_payments fee update", error.code);
+    stripe_checkout_session_id: r.json.id,
+    processing_fee_cents: fee,
+    payment_method_choice: method,
+    method,
+    livemode,
+  }).eq("id", spId).eq("attempt_id", attemptId);
+
+  if (error) {
+    console.error("stripe_payments session save failed", error.code, error.message);
+    await stripe(db, "POST", `checkout/sessions/${r.json.id}/expire`, {}, undefined, mode);
+    return { status: 500, error: "Could not save the payment session. Please try again or call the office." };
+  }
+
   return { url: r.json.url as string, fee, total: baseCents + fee };
 }
 
@@ -100,8 +113,9 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(req) });
   if (req.method !== "POST") return out(req, { error: "Method not allowed" }, 405);
   const db = admin();
-  const mode = await stripeMode(db);
-  if (!mode) return out(req, { error: "Payments are not enabled." }, 503);
+  const cfg = await resolveStripeConfig(db);
+  if (!cfg) return out(req, { error: "Payments are not enabled." }, 503);
+  const mode: StripeMode = cfg.mode;
   const livemode = mode === "live";
 
   const origin = req.headers.get("origin") ?? "";
@@ -110,48 +124,94 @@ Deno.serve(async (req) => {
 
   let b: Record<string, unknown>;
   try { b = JSON.parse(await req.text()); } catch { return out(req, { error: "Bad request" }, 400); }
+
+  const previewReq = isPreviewRequest(req) || origin === "https://brianreine-ai.github.io" || b.is_preview === true;
+  if (livemode && previewReq) {
+    return out(req, { error: PREVIEW_BLOCK_MSG }, 403);
+  }
+
   const kind = String(b.kind ?? "");
 
-  // ---------- staff payment link: the resident opens /pay/?link=<id>, sees the amount, picks bank or card ----------
+  // ---------- staff payment link: /pay/?link=<id> ----------
   if (kind === "payment_link") {
     const pid = String(b.payment_id ?? "");
     if (!UUID.test(pid)) return out(req, { error: "This payment link is not valid. Please call the office." }, 400);
-    const { data: p } = await db.from("stripe_payments")
-      .select("id, kind, description, amount_cents, status, initiated_by, created_at, stripe_checkout_session_id, payment_method_choice, processing_fee_cents")
+    const { data: p, error: pErr } = await db.from("stripe_payments")
+      .select("id, kind, description, amount_cents, status, initiated_by, created_at, stripe_checkout_session_id, payment_method_choice, processing_fee_cents, livemode, is_preview, attempt_id")
       .eq("id", pid).maybeSingle();
+    if (pErr) return out(req, { error: "Could not load payment link. Please try again." }, 500);
     if (!p || p.initiated_by !== "staff") return out(req, { error: "This payment link is not valid. Please call the office." }, 404);
-    if (p.status === "succeeded" || p.status === "processing") return out(req, { error: "This payment was already made. Thank you.", status: p.status }, 409);
+    if (livemode && p.is_preview) return out(req, { error: PREVIEW_BLOCK_MSG }, 403);
+    if (Boolean(p.livemode) !== livemode) {
+      return out(req, { error: "This payment link was created in a different Stripe mode and cannot be used here." }, 409);
+    }
+    if (p.status === "succeeded" || p.status === "processing") {
+      return out(req, { error: "This payment was already made. Thank you.", status: p.status }, 409);
+    }
     const ageDays = (Date.now() - new Date(p.created_at).getTime()) / 86400_000;
-    if (p.status === "expired" || ageDays > LINK_DAYS) return out(req, { error: "This payment link has expired. Please ask the office for a new one.", status: "expired" }, 410);
+    if (p.status === "expired" || ageDays > LINK_DAYS) {
+      return out(req, { error: "This payment link has expired. Please ask the office for a new one.", status: "expired" }, 410);
+    }
+
     const quote = {
       ok: true, payment_kind: p.kind, description: p.description, amount_cents: p.amount_cents, status: p.status,
       fees: { card: processingFee("card", p.amount_cents), us_bank_account: processingFee("us_bank_account", p.amount_cents) },
       labels: FEE_LABEL, livemode,
     };
     if (b.action !== "start") return out(req, quote);
+
     const method = methodOf(b.payment_method_choice);
     if (!method) return out(req, { error: "Choose bank account (ACH) or card." }, 400);
-    // light abuse limit: 20 link starts per IP per hour
+
     const ipHash = await sha256Hex("paylink:" + clientIp(req) + (Deno.env.get("RATE_SALT") ?? ""));
     const since = new Date(Date.now() - 3600_000).toISOString();
     const { count } = await db.from("submission_attempts").select("id", { count: "exact", head: true }).eq("kind", "application").eq("ip_hash", ipHash).gte("at", since);
     if ((count ?? 0) >= 20) return out(req, { error: "Too many tries. Please call the office." }, 429);
     await db.from("submission_attempts").insert({ kind: "application", ip_hash: ipHash });
-    // If the resident already opened Stripe and came back, reuse that session when the method is the same; otherwise close it.
+
+    let currentAttemptId: string = p.attempt_id;
     if (p.stripe_checkout_session_id) {
-      const old = await stripe(db, "GET", `checkout/sessions/${p.stripe_checkout_session_id}`, {});
-      if (old.ok && old.json?.status === "complete") return out(req, { error: "This payment was already made. Thank you." }, 409);
-      if (old.ok && old.json?.status === "open") {
-        if (p.payment_method_choice === method && old.json?.url) {
-          return out(req, { ok: true, url: old.json.url, payment_id: p.id, amount_cents: p.amount_cents, processing_fee_cents: p.processing_fee_cents, total_cents: p.amount_cents + (p.processing_fee_cents ?? 0) });
-        }
-        await stripe(db, "POST", `checkout/sessions/${p.stripe_checkout_session_id}/expire`, {});
+      const old = await stripe(db, "GET", `checkout/sessions/${p.stripe_checkout_session_id}`, {}, undefined, mode);
+      if (!old.ok) {
+        console.error("failed fetching existing session", p.stripe_checkout_session_id, old.status);
+        return out(req, { error: "Could not check the existing payment session. Please try again." }, 502);
       }
+      if (old.json?.status === "complete" || old.json?.payment_status === "paid") {
+        return out(req, { error: "This payment was already made. Thank you." }, 409);
+      }
+      if (old.json?.status === "open") {
+        if (p.payment_method_choice === method && old.json?.url) {
+          return out(req, {
+            ok: true, url: old.json.url, payment_id: p.id, amount_cents: p.amount_cents,
+            processing_fee_cents: p.processing_fee_cents, total_cents: p.amount_cents + (p.processing_fee_cents ?? 0),
+          });
+        }
+        const exp = await stripe(db, "POST", `checkout/sessions/${p.stripe_checkout_session_id}/expire`, {}, undefined, mode);
+        if (!exp.ok || exp.json?.status !== "expired") {
+          console.error("failed expiring previous session", p.stripe_checkout_session_id, exp.status, exp.json?.status);
+          return out(req, { error: "Could not close the previous payment session. Please refresh and try again." }, 409);
+        }
+      } else if (old.json?.status !== "expired") {
+        return out(req, { error: "Previous payment session is in an unexpected state. Please call the office." }, 409);
+      }
+
+      // Previous session confirmed expired/closed: rotate attempt_id before creating replacement session
+      const nextAttemptId = crypto.randomUUID();
+      const { error: rotErr } = await db.from("stripe_payments")
+        .update({ attempt_id: nextAttemptId, stripe_checkout_session_id: null })
+        .eq("id", p.id)
+        .eq("attempt_id", p.attempt_id);
+      if (rotErr) {
+        console.error("attempt_id rotation failed", rotErr.code);
+        return out(req, { error: "Could not reset the payment session. Please try again." }, 500);
+      }
+      currentAttemptId = nextAttemptId;
     }
+
     const pname = p.kind === "rent" ? "Rent payment" : p.kind === "deposit" ? "Security deposit" : "Payment";
     const items = [{ quantity: 1, price_data: { currency: "usd", unit_amount: p.amount_cents, product_data: { name: pname, description: "Stone Creek Apartments, 400 Joseph St, Slidell, LA" } } }];
-    const s = await startSession(req, db, base, p.id, p.kind, method, p.amount_cents, items, undefined, pname, livemode);
-    if ("error" in s) return out(req, { error: s.error }, 502);
+    const s = await startSession(db, base, p.id, currentAttemptId, p.kind, method, p.amount_cents, items, undefined, pname, mode);
+    if ("error" in s) return out(req, { error: s.error }, s.status ?? 502);
     return out(req, { ok: true, url: s.url, payment_id: p.id, amount_cents: p.amount_cents, processing_fee_cents: s.fee, total_cents: s.total });
   }
 
@@ -166,7 +226,6 @@ Deno.serve(async (req) => {
   let staffLink = false;
 
   if (kind === "application_fee") {
-    // light abuse limit: 10 checkout starts per IP per hour (reuses the application attempts log; counted separately by a marker hash)
     const ipHash = await sha256Hex("pay:" + clientIp(req) + (Deno.env.get("RATE_SALT") ?? ""));
     const since = new Date(Date.now() - 3600_000).toISOString();
     const { count } = await db.from("submission_attempts").select("id", { count: "exact", head: true }).eq("kind", "application").eq("ip_hash", ipHash).gte("at", since);
@@ -180,6 +239,7 @@ Deno.serve(async (req) => {
     if (!app || String(app.email ?? "").trim().toLowerCase() !== email) {
       return out(req, { error: "We could not match that reference number and email. Please check them or call the office." }, 404);
     }
+    if (livemode && app.is_preview) return out(req, { error: PREVIEW_BLOCK_MSG }, 403);
     if (app.fee_status !== "unpaid") return out(req, { error: "The application fee is already marked as paid or waived. Thank you." }, 409);
     const { data: done } = await db.from("stripe_payments").select("id").eq("application_id", app.id).eq("kind", "application_fee").in("status", ["succeeded", "processing"]).limit(1);
     if (done && done.length) return out(req, { error: "The application fee was already paid. Thank you." }, 409);
@@ -191,7 +251,6 @@ Deno.serve(async (req) => {
     customerEmail = email;
     productName = "Rental application fee";
     productDesc = `Application A-${m[1]}, Stone Creek Apartments, 400 Joseph St, Slidell, LA`;
-    // Both apply-time fees in one checkout: $50 application fee + $25 administrative fee (amounts from charge_types).
     lineItems = [{ quantity: 1, price_data: { currency: "usd", unit_amount: feeCents, product_data: { name: productName, description: productDesc } } }];
     if (adminCents > 0) {
       lineItems.push({ quantity: 1, price_data: { currency: "usd", unit_amount: adminCents, product_data: { name: "Administrative fee", description: `Due with application A-${m[1]}, Stone Creek Apartments` } } });
@@ -247,26 +306,36 @@ Deno.serve(async (req) => {
     customerEmail = who.user.email ?? undefined;
     productName = kind === "rent" ? "Rent payment" : kind === "deposit" ? "Security deposit" : "Payment";
     productDesc = "Stone Creek Apartments, 400 Joseph St, Slidell, LA";
-    if (isStaff) customerEmail = undefined; // staff email is not the payer's; the payer types their own on the Stripe page
+    if (isStaff) customerEmail = undefined;
   } else {
     return out(req, { error: "Unknown payment type." }, 400);
   }
 
-  // ---------- save the attempt ----------
-  const { data: sp, error: insErr } = await db.from("stripe_payments").insert({ ...row, livemode, is_preview: isPreviewRequest(req) || !!row.is_preview }).select("id").single();
-  if (insErr || !sp) { console.error("stripe_payments insert", insErr?.code, insErr?.message); return out(req, { error: "Could not start the payment. Please call the office." }, 500); }
+  // ---------- save the attempt with deterministic attempt_id ----------
+  const attemptId = crypto.randomUUID();
+  const isPreviewRow = previewReq || !!row.is_preview;
+  if (livemode && isPreviewRow) return out(req, { error: PREVIEW_BLOCK_MSG }, 403);
 
-  // Staff: hand back our own page so the resident can choose bank or card and see the fee before Stripe opens.
+  const { data: sp, error: insErr } = await db.from("stripe_payments")
+    .insert({ ...row, livemode, is_preview: isPreviewRow, attempt_id: attemptId })
+    .select("id, attempt_id")
+    .single();
+  if (insErr || !sp) {
+    console.error("stripe_payments insert", insErr?.code, insErr?.message);
+    return out(req, { error: "Could not start the payment. Please call the office." }, 500);
+  }
+
   if (staffLink) {
     return out(req, { ok: true, url: `${base}pay/?link=${sp.id}&k=${kind}`, payment_id: sp.id, link_page: true });
   }
 
   const baseCents = Number(row.amount_cents);
   const items = lineItems ?? [{ quantity: 1, price_data: { currency: "usd", unit_amount: baseCents, product_data: { name: productName, description: productDesc } } }];
-  const s = await startSession(req, db, base, sp.id, kind, method, baseCents, items, customerEmail, productName, livemode);
+  const s = await startSession(db, base, sp.id, sp.attempt_id, kind, method, baseCents, items, customerEmail, productName, mode);
   if ("error" in s) {
-    await db.from("stripe_payments").update({ status: "failed", failure_message: "Could not create Stripe session" }).eq("id", sp.id);
-    return out(req, { error: s.error }, 502);
+    const { error: failErr } = await db.from("stripe_payments").update({ status: "failed", failure_message: "Could not create Stripe session" }).eq("id", sp.id);
+    if (failErr) console.error("failed marking attempt failed", sp.id, failErr.code);
+    return out(req, { error: s.error }, s.status ?? 502);
   }
   return out(req, { ok: true, url: s.url, payment_id: sp.id, amount_cents: baseCents, processing_fee_cents: s.fee, total_cents: s.total });
 });

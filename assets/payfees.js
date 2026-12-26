@@ -1,13 +1,13 @@
-// Processing fees passed to the payer (Brian, Dec 23, 2026). Same formulas as the create-checkout Edge Function, which
+// Processing fees passed to the payer (updated Dec 26, 2026). Same formulas as the create-checkout Edge Function, which
 // recalculates the fee itself; this file only shows the payer the numbers before they go to Stripe.
-//   Bank (ACH): 0.8% of the amount, max $5.00.
-//   Card: 2.9% + $0.30, grossed up so Stone Creek receives the full amount.
+//   Bank (ACH): exact 0.8% gross-up recovery, Math.min(500, Math.round(baseCents / 124)), max $5.00 ($500 -> $4.03, $1,000 -> $5.00).
+//   Card: $0.00 (card surcharges disabled for Visa compliance).
 (function () {
   "use strict";
-  var LABELS = { us_bank_account: "ACH bank processing fee (0.8%, max $5)", card: "Card processing fee (2.9% + $0.30)" };
+  var LABELS = { us_bank_account: "ACH bank processing fee (0.8%, max $5)", card: "Card processing fee ($0)" };
   function fee(method, baseCents) {
-    if (method === "us_bank_account") return Math.min(500, Math.round(baseCents * 0.008));
-    return Math.round((baseCents + 30) / (1 - 0.029)) - baseCents;
+    if (method === "us_bank_account") return Math.min(500, Math.round(baseCents / 124));
+    return 0;
   }
   function usd(c) { return "$" + (c / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
   function chosen(name) {
