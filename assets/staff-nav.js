@@ -37,7 +37,7 @@
     { id: "tab-owner", label: "Owner view", href: "owner/", roles: [], owner: true },
     { id: "tab-books", label: "Owner books", href: "owner-books/", roles: [], owner: true },
     // Staff usage (preview, Dec 15 2026): owner or staff_owner_view, same gate as Owner view. Database enforces it.
-    { id: "tab-usage", label: "Staff usage", href: "usage/", roles: [], owner: true },
+    { id: "tab-usage", label: "Staff usage", href: "usage/", roles: [], owner: true, previewOnly: true },
   ];
   // ---------- preview/test records ----------
   // Rows made on the preview site (is_preview = true, set by the server from the request origin) are hidden on the live site
@@ -55,6 +55,7 @@
     if (!nav) return;
     nav.textContent = ""; nav.className = "tabs"; nav.setAttribute("aria-label", "Staff sections");
     SECTIONS.forEach(function (s) {
+      if (s.previewOnly && LIVE) return; // preview-only pages (Staff usage) are not on the live site
       var t;
       if (s.kind && onIndex) { t = el("button", "tab"); t.type = "button"; t.setAttribute("data-kind", s.kind); }
       else {

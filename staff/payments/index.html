@@ -30,7 +30,7 @@
  <section id="app" hidden>
   <nav id="staffnav"></nav>
   <h1>Payments</h1>
-  <div class="box warn"><strong>TEST MODE.</strong> Online payments run on Stripe's test system. No real money moves. Use test card 4242 4242 4242 4242 (any future date, any 3 digits, any ZIP). Test payments never change a lease balance or QuickBooks.</div>
+  <div class="box warn" id="paymode"><strong>Live payments.</strong> Online payments run on Stripe's live system, so a completed payment moves real money. Only start a payment a resident actually asked for.</div>
 
   <div class="card"><h2>Make a payment link for a resident</h2>
    <p class="hint">Pick the lease and amount, then copy the link and give it to the resident yourself. This page sends no email or text. The link opens our payment page, where the resident chooses bank account (ACH) or card, sees the processing fee and total, and then pays on Stripe's secure page.</p>
