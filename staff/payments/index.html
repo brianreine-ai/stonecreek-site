@@ -68,7 +68,9 @@
    <select id="fkind"><option value="">All</option><option value="application_fee">Application fee</option><option value="rent">Rent</option><option value="deposit">Deposit</option><option value="other">Other</option></select>
    <button type="button" class="btn btn-ghost" id="refresh">Refresh</button>
    <button type="button" class="btn btn-ghost" id="csv">Download CSV (paid)</button>
+   <button type="button" class="btn btn-ghost" id="qbcsv">Download QuickBooks deposit summary (CSV)</button>
   </div>
+  <p class="hint" id="qbnote">The QuickBooks deposit summary lists live, paid Stripe deposits for Cypress Developers LLC in QuickBooks Online journal-entry format, one balanced entry per Stripe payout. 111 Sugar Mill Dr is left out because it is not owned by Cypress Developers LLC. Test payments are not included. Nothing is written to QuickBooks; import the file there yourself.</p>
   <div id="msg" class="hint" aria-live="polite"></div>
   <div class="tablewrap"><table class="rr" id="paytbl"><thead><tr id="payhead"></tr></thead><tbody id="paybody"></tbody></table></div>
   <p class="hint">Payments are recorded by Stripe's webhook, not by this page. Refunds are made in the Stripe dashboard and show up here automatically. QuickBooks matching is a later step; the CSV is laid out for it.</p>

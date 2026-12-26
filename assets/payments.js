@@ -119,6 +119,16 @@
         var a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = "stonecreek-stripe-payments.csv"; document.body.appendChild(a); a.click(); a.remove();
       });
     });
+    $("qbcsv").addEventListener("click", function () {
+      sb.from("qbo_deposit_summary").select("*").limit(5000).then(function (r) {
+        if (r.error || !r.data || !r.data.length) { $("msg").textContent = r.error ? "Could not build the QuickBooks deposit summary." : "No live paid deposits to export yet."; return; }
+        var cols = ["JournalNo", "JournalDate", "AccountName", "Debits", "Credits", "Description", "Name", "Class"];
+        function cell(v) { var s = v == null ? "" : String(v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; }
+        var csv = [cols.join(",")].concat(r.data.map(function (row) { return cols.map(function (c) { return cell(row[c]); }).join(","); })).join("\r\n");
+        var a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = "stonecreek-quickbooks-deposit-summary.csv"; document.body.appendChild(a); a.click(); a.remove();
+        $("msg").textContent = "QuickBooks deposit summary downloaded (" + r.data.length + " lines).";
+      });
+    });
     load(); loadLeases();
   }
   S.gate(["admin", "manager", "finance"]).then(function (me) { if (me) start(me); });
