@@ -33,8 +33,13 @@
   $("forgot").addEventListener("click", function () {
     var em = $("email").value.trim();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) { $("forgotmsg").textContent = "Type your email above first."; return; }
-    sb.auth.resetPasswordForEmail(em, { redirectTo: location.origin + location.pathname }).then(function () {
-      $("forgotmsg").textContent = "If that email has a login, a reset link is on its way.";
+    $("forgotmsg").textContent = "Sending...";
+    fetch(C.FUNCTIONS_URL.replace(/\/$/, "") + "/tenant-reset", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: em })
+    }).then(function () {
+      $("forgotmsg").textContent = "If that email has a login, a reset link is on its way. Check your inbox and junk mail. It works for 1 hour.";
+    }, function () {
+      $("forgotmsg").textContent = "Could not send right now. Please try again in a minute, or call the office.";
     });
   });
   $("setpwform").addEventListener("submit", function (ev) {
@@ -152,8 +157,19 @@
       });
     });
   }
+  // Reset link sent from rent@: /tenant/?token_hash=...&type=recovery opens "Set your password".
+  function takeRecoveryLink() {
+    var q = new URLSearchParams(location.search);
+    var th = q.get("token_hash");
+    if (!th || q.get("type") !== "recovery") return Promise.resolve();
+    history.replaceState(null, "", location.pathname);
+    return sb.auth.verifyOtp({ token_hash: th, type: "recovery" }).then(function (r) {
+      if (r.error) { linkError = "expired"; return; }
+      linkType = "recovery";
+    });
+  }
   // let the client read any link tokens first
-  setTimeout(route, 0);
+  takeRecoveryLink().then(function () { setTimeout(route, 0); });
   var idle;
   function bump() { clearTimeout(idle); idle = setTimeout(function () { sb.auth.signOut().then(function () { location.reload(); }); }, 60 * 60 * 1000); }
   ["click", "keydown", "touchstart"].forEach(function (e) { document.addEventListener(e, bump, { passive: true }); });
