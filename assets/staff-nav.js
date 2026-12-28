@@ -23,15 +23,21 @@
     { id: "tab-delq", label: "Delinquency", href: "delinquency/", roles: ["admin", "manager", "finance"] },
     { id: "tab-lease", label: "Expirations and renewals", href: "lease-expirations/", roles: ["admin", "manager", "finance"] },
     { id: "tab-rr", label: "Rent roll", href: "rent-roll/", roles: ["admin", "manager", "finance"] },
+    { id: "tab-pay", label: "Payments", href: "payments/", roles: ["admin", "manager", "finance"] },
     { id: "tab-rcpt", label: "Receipts", href: "receipts/", roles: ["admin", "manager", "finance"] },
     { id: "tab-moves", label: "Move-ins and outs", href: "moves/", roles: ["admin", "manager", "finance"] },
     { id: "tab-occ", label: "Occupancy", href: "occupancy/", roles: ["admin", "manager", "finance"] },
     { id: "tab-pbr", label: "More reports", href: "pb-reports/", roles: ["admin", "manager", "finance"] },
     { id: "tab-acct", label: "Accounting", href: "accounting/", roles: ["admin", "manager", "finance"] },
+    { id: "tab-clara", label: "Clara AI", href: "clara/", roles: ["admin", "manager", "finance"] },
+    // Enter bill (preview): owner, admin, manager and staff_owner_view (staff_role reports it as admin); can_submit_bill() decides.
+    { id: "tab-bill", label: "Enter bill", href: "enter-bill/", roles: ["admin", "manager"] },
     // Owner view: shown when public.can_view_owner() is true: the owner (Brian) or the staff_owner_view bot role (view only).
     // The database enforces it either way.
     { id: "tab-owner", label: "Owner view", href: "owner/", roles: [], owner: true },
-    { id: "tab-books", label: "Owner books", href: "owner-books/", roles: [], owner: true }
+    { id: "tab-books", label: "Owner books", href: "owner-books/", roles: [], owner: true },
+    // Staff usage (preview, Dec 15 2026): owner or staff_owner_view, same gate as Owner view. Database enforces it.
+    { id: "tab-usage", label: "Staff usage", href: "usage/", roles: [], owner: true, previewOnly: true },
   ];
   // ---------- preview/test records ----------
   // Rows made on the preview site (is_preview = true, set by the server from the request origin) are hidden on the live site
@@ -49,6 +55,7 @@
     if (!nav) return;
     nav.textContent = ""; nav.className = "tabs"; nav.setAttribute("aria-label", "Staff sections");
     SECTIONS.forEach(function (s) {
+      if (s.previewOnly && LIVE) return; // preview-only pages (Staff usage) are not on the live site
       var t;
       if (s.kind && onIndex) { t = el("button", "tab"); t.type = "button"; t.setAttribute("data-kind", s.kind); }
       else {

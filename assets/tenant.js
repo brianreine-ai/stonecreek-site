@@ -33,8 +33,13 @@
   $("forgot").addEventListener("click", function () {
     var em = $("email").value.trim();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) { $("forgotmsg").textContent = "Type your email above first."; return; }
-    sb.auth.resetPasswordForEmail(em, { redirectTo: location.origin + location.pathname }).then(function () {
-      $("forgotmsg").textContent = "If that email has a login, a reset link is on its way.";
+    $("forgotmsg").textContent = "Sending...";
+    fetch(C.FUNCTIONS_URL.replace(/\/$/, "") + "/tenant-reset", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: em })
+    }).then(function () {
+      $("forgotmsg").textContent = "If that email has a login, a reset link is on its way. Check your inbox and junk mail. It works for 1 hour.";
+    }, function () {
+      $("forgotmsg").textContent = "Could not send right now. Please try again in a minute, or call the office.";
     });
   });
   $("setpwform").addEventListener("submit", function (ev) {
@@ -80,6 +85,50 @@
     });
   }
 
+  // ---- online rent payment (Stripe Checkout, test mode). The server picks the lease and checks the login; we only send an amount. ----
+  var PAYST = { pending: "Not finished", processing: "Processing (bank payment)", succeeded: "Paid", failed: "Failed", expired: "Expired", refunded: "Refunded", partially_refunded: "Partly refunded" };
+  function usd(c) { return "$" + (c / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  function loadPayments() {
+    sb.from("stripe_payments").select("id, created_at, kind, description, amount_cents, status, method, paid_at").neq("status", "expired").order("created_at", { ascending: false }).limit(20).then(function (r) {
+      var ul = $("mypay"); ul.textContent = "";
+      (r.data || []).forEach(function (p) {
+        var li = el("li"); li.appendChild(el("strong", null, usd(p.amount_cents) + "  ·  " + (PAYST[p.status] || p.status)));
+        li.appendChild(el("div", "hint", (p.description || "Payment") + "  ·  " + when(p.paid_at || p.created_at) + " CT" + (p.method === "us_bank_account" ? "  ·  Bank" : p.method === "card" ? "  ·  Card" : "")));
+        ul.appendChild(li);
+      });
+      if (!(r.data || []).length) ul.appendChild(el("li", null, "No online payments yet."));
+    });
+  }
+  // Processing fee preview (the server recalculates it). The resident picks bank or card here, before Stripe opens.
+  var F = window.SCFees;
+  function payPreview() {
+    var amt = Number($("pay-amt").value.replace(/[$,\s]/g, ""));
+    if (!F || !isFinite(amt) || amt < 1 || amt > 10000) { if ($("paysum")) $("paysum").hidden = true; return; }
+    F.summary($("paysum"), [["Rent", Math.round(amt * 100)]], F.chosen("paymethod"));
+  }
+  $("pay-amt").addEventListener("input", payPreview);
+  document.querySelectorAll('input[name="paymethod"]').forEach(function (r) { r.addEventListener("change", payPreview); });
+  $("paybtn").addEventListener("click", function () {
+    err("payerr"); $("paymsg").textContent = "";
+    var amt = Number($("pay-amt").value.replace(/[$,\s]/g, ""));
+    if (!isFinite(amt) || amt < 1 || amt > 10000) { err("payerr", "Type an amount between $1 and $10,000."); return; }
+    var method = F ? F.chosen("paymethod") : "";
+    if (!method) { err("payerr", "Choose bank account (ACH) or credit/debit card."); return; }
+    $("paybtn").disabled = true;
+    sb.auth.getSession().then(function (r) {
+      var sess = r.data && r.data.session;
+      if (!sess) { location.reload(); return; }
+      return fetch(C.FUNCTIONS_URL.replace(/\/$/, "") + "/create-checkout", {
+        method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + sess.access_token, apikey: C.SUPABASE_PUBLISHABLE_KEY },
+        body: JSON.stringify({ kind: "rent", amount: amt, payment_method_choice: method })
+      }).then(function (x) { return x.json().catch(function () { return {}; }).then(function (d) { return { ok: x.ok, d: d }; }); })
+        .then(function (x) {
+          if (!x.ok || !x.d.url) { err("payerr", x.d.error || "Could not start the payment. Please call the office."); $("paybtn").disabled = false; return; }
+          location.href = x.d.url;
+        });
+    }).catch(function () { err("payerr", "Could not start the payment. Please call the office."); $("paybtn").disabled = false; });
+  });
+
   function route() {
     sb.auth.getSession().then(function (r) {
       var sess = r.data && r.data.session;
@@ -101,12 +150,26 @@
           c.appendChild(dl); box.appendChild(c);
         });
         if (me.property) { var oc = el("p", "hint", "Office: " + (me.property.address || "") + (me.property.phone ? "  ·  " + me.property.phone : "")); box.appendChild(oc); }
-        show("app"); loadRequests();
+        $("paycard").hidden = !C.ONLINE_PAYMENTS;
+        if (C.ONLINE_PAYMENTS && (me.leases || []).length === 1) { $("payform").hidden = false; $("pay-amt").value = me.leases[0].rent != null ? Number(me.leases[0].rent).toFixed(2) : ""; }
+        else { $("payform").hidden = true; if (C.ONLINE_PAYMENTS) $("paymsg").textContent = "To pay online, please call the office so we can link your lease."; }
+        show("app"); loadRequests(); loadPayments();
       });
     });
   }
+  // Reset link sent from rent@: /tenant/?token_hash=...&type=recovery opens "Set your password".
+  function takeRecoveryLink() {
+    var q = new URLSearchParams(location.search);
+    var th = q.get("token_hash");
+    if (!th || q.get("type") !== "recovery") return Promise.resolve();
+    history.replaceState(null, "", location.pathname);
+    return sb.auth.verifyOtp({ token_hash: th, type: "recovery" }).then(function (r) {
+      if (r.error) { linkError = "expired"; return; }
+      linkType = "recovery";
+    });
+  }
   // let the client read any link tokens first
-  setTimeout(route, 0);
+  takeRecoveryLink().then(function () { setTimeout(route, 0); });
   var idle;
   function bump() { clearTimeout(idle); idle = setTimeout(function () { sb.auth.signOut().then(function () { location.reload(); }); }, 60 * 60 * 1000); }
   ["click", "keydown", "touchstart"].forEach(function (e) { document.addEventListener(e, bump, { passive: true }); });

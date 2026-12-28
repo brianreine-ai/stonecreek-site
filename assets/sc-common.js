@@ -28,16 +28,16 @@
     return sb.auth.getSession().then(function (r) {
       var sess = r.data && r.data.session;
       if (!sess) { show(["loading", "needsignin", "nostaff", "app"], "needsignin"); return null; }
-      return sb.rpc("staff_role").then(function (rr) {
+      // Role and display name are fetched together (one round trip instead of two in a row). Dec 16 2026.
+      return Promise.all([sb.rpc("staff_role"), sb.from("staff_roles").select("display_name").eq("user_id", sess.user.id).maybeSingle()]).then(function (a) {
+        var rr = a[0], n = a[1];
         var role = rr.error ? null : rr.data;
         if (!role || allowed.indexOf(role) < 0) { show(["loading", "needsignin", "nostaff", "app"], "nostaff"); return null; }
-        return sb.from("staff_roles").select("display_name").eq("user_id", sess.user.id).maybeSingle().then(function (n) {
-          var name = (n.data && n.data.display_name) || "";
-          if ($("whoname")) $("whoname").textContent = name;
-          if ($("who")) $("who").hidden = false;
-          show(["loading", "needsignin", "nostaff", "app"], "app");
-          return { role: role, name: name, uid: sess.user.id, token: sess.access_token };
-        });
+        var name = (n.data && n.data.display_name) || "";
+        if ($("whoname")) $("whoname").textContent = name;
+        if ($("who")) $("who").hidden = false;
+        show(["loading", "needsignin", "nostaff", "app"], "app");
+        return { role: role, name: name, uid: sess.user.id, token: sess.access_token };
       });
     });
   }

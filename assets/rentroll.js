@@ -11,6 +11,7 @@
 
   var COLS = [
     { k: "building", t: "Building", type: "bld" },
+    { k: "owner", t: "Owner", type: "str" },
     { k: "unit_number", t: "Unit", type: "unit" },
     { k: "floor_plan", t: "Floor plan", type: "str" },
     { k: "sq_ft", t: "Sq ft", type: "num", num: true },
@@ -88,7 +89,7 @@
       if (f === "ended" && !(r.status === "occupied" && r.end_date && r.end_date < today)) return false;
       if (f === "soon" && !(r.status === "occupied" && r.end_date && r.end_date >= today && r.end_date <= soon)) return false;
       if (q) {
-        var hay = [r.building, r.unit_number, r.building + " " + r.unit_number, r.floor_plan, r.primary_resident, r.co_tenant, r.status, r.notes, r.floor_level].join(" ").toLowerCase();
+        var hay = [r.building, r.owner, r.unit_number, r.building + " " + r.unit_number, r.floor_plan, r.primary_resident, r.co_tenant, r.status, r.notes, r.floor_level].join(" ").toLowerCase();
         var parts = q.split(/\s+/);
         for (var i = 0; i < parts.length; i++) if (hay.indexOf(parts[i]) < 0) return false;
       }
@@ -139,7 +140,7 @@
     var today = todayISO(), soon = plusDays(today, 60);
     rows.forEach(function (r) {
       var tr = el("tr");
-      cell(tr, r.building); cell(tr, r.unit_number); cell(tr, r.floor_plan || "");
+      cell(tr, r.building); cell(tr, r.owner || ""); cell(tr, r.unit_number); cell(tr, r.floor_plan || "");
       cell(tr, r.sq_ft != null ? Number(r.sq_ft).toLocaleString("en-US") : "", "num");
       cell(tr, (r.bedrooms != null ? r.bedrooms : "?") + " / " + (r.bathrooms != null ? r.bathrooms : "?"));
       var st = cell(tr, ""); st.appendChild(el("span", "badge " + r.status, r.status === "vacant" ? "Vacant" : "Occupied"));
@@ -163,7 +164,7 @@
     var tf = $("rrfoot"); tf.textContent = "";
     var ft = el("tr");
     cell(ft, "Shown: " + rows.length + " units (" + occ.length + " occupied)");
-    for (var i = 1; i < 10; i++) cell(ft, "");
+    for (var i = 1; i < 11; i++) cell(ft, "");
     cell(ft, money(sum(occ, "lease_rent")), "num");
     cell(ft, money(sum(rows, "market_rent")), "num");
     cell(ft, money(sum(occ, "deposit_held")), "num");
@@ -175,7 +176,10 @@
 
   function load() {
     $("rrmsg").textContent = "Loading...";
-    sb.from("rent_roll").select("*").limit(1000).then(function (r) {
+    Promise.all([sb.from("rent_roll").select("*").limit(1000), sb.from("properties").select("id,owning_entity")]).then(function (a) {
+      var r = a[0], owners = {};
+      ((a[1] && a[1].data) || []).forEach(function (p) { owners[p.id] = p.owning_entity || ""; });
+      (r.data || []).forEach(function (x) { x.owner = owners[x.property_id] || ""; });
       if (r.error) { $("rrmsg").textContent = "Could not load the rent roll. Try Refresh, or sign in again."; return; }
       state.rows = r.data || [];
       var ps = $("fprop");

@@ -58,3 +58,12 @@ footer a{color:#fff}
 .box.info{background:#eef4fb;border-color:#b9d0ea;border-left:6px solid var(--blue)}
 .box.danger{border-left:6px solid #c0392b;margin-top:26px}
 #emergency-box #after-hours{margin:8px 0 0;padding-top:8px;border-top:1px solid #e3a39e}
+
+/* Processing fee choice + summary (Dec 23, 2026) */
+.paychoice{border:1px solid #cfd8e3;border-radius:8px;padding:10px 14px;margin:12px 0}
+.paychoice legend{font-weight:600;padding:0 4px}
+.paychoice label{display:block;margin:6px 0;cursor:pointer}
+.paychoice input{margin-right:8px}
+.feesum{border:1px solid #cfd8e3;border-radius:8px;padding:8px 14px;margin:12px 0;max-width:520px;background:#f8fafc}
+.feesum .feerow{display:flex;justify-content:space-between;gap:16px;padding:3px 0}
+.feesum .feetotal{border-top:1px solid #cfd8e3;margin-top:4px;padding-top:6px;font-weight:700}

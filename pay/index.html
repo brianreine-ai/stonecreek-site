@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Payment | Stone Creek Apartments</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#1d4f91">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://dqgvhwyqsyzgwojsnhhd.supabase.co; base-uri 'self'; form-action 'self'">
+<link rel="icon" href="../favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="../assets/favicon-32.png">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<link rel="stylesheet" href="../assets/forms.css">
+</head>
+<body>
+<header>
+ <div class="wrap">
+  <a href="../" aria-label="Stone Creek Apartments home"><img src="../assets/logo.jpg" alt="Stone Creek Apartments logo" width="409" height="152"></a>
+  <a class="btn btn-primary" data-phone href="tel:+19857810149">Call (985) 781-0149</a>
+ </div>
+</header>
+
+<main class="wrap">
+ <section id="ok" hidden>
+  <h1>Thank you. Your payment was submitted.</h1>
+  <div class="box ok">Your payment is being recorded now. This can take a minute. A bank (ACH) payment can take a few business days to clear. Questions? Call <a data-phone href="tel:+19857810149">(985) 781-0149</a>.</div>
+  <p><a class="btn btn-ghost" href="../">Back to home page</a> <a class="btn btn-ghost" href="../tenant/">Resident portal</a></p>
+ </section>
+
+ <section id="cancel" hidden>
+  <h1>Payment not completed</h1>
+  <div class="box warn">You left the payment page, so you were not charged.</div>
+ </section>
+
+ <section id="appfee" hidden>
+  <h2>Pay your application fees</h2>
+  <p class="hint">Type the reference number you got when you applied (like A-12) and the email on your application. You will go to Stripe's secure page. We never see or store your card number.</p>
+  <div class="field"><label for="ref" class="lab">Reference number</label><input type="text" id="ref" maxlength="20" autocomplete="off" placeholder="A-12"></div>
+  <div class="field"><label for="email" class="lab">Email on your application</label><input type="email" id="email" maxlength="200" autocomplete="email"></div>
+  <div class="feesum" id="appsum" hidden aria-live="polite"></div>
+  <div id="error" class="err" role="alert" hidden></div>
+  <div class="actions"><button type="button" class="btn btn-primary" id="go">Continue to payment</button></div>
+ </section>
+
+ <section id="linkpay" hidden>
+  <h1>Pay Stone Creek Apartments</h1>
+  <p class="hint" id="linkdesc"></p>
+  <p class="hint">Choose how you want to pay. You will see the processing fee and total here, then go to Stripe's secure page. We never see or store your card or bank number. Bank payments can take a few business days to clear.</p>
+  <fieldset class="paychoice"><legend>How do you want to pay?</legend>
+    <label><input type="radio" name="linkmethod" value="us_bank_account"> Bank account (ACH): 0.8% fee, max $5</label>
+    <label><input type="radio" name="linkmethod" value="card"> Credit or debit card: no card fee</label>
+   </fieldset>
+   <div class="feesum" id="linksum" hidden aria-live="polite"></div>
+  <div id="linkerr" class="err" role="alert" hidden></div>
+  <div class="actions"><button type="button" class="btn btn-primary" id="linkgo" disabled>Continue to payment</button></div>
+ </section>
+</main>
+
+<footer>
+ <div class="wrap">
+  <p>Stone Creek Apartments · 400 Joseph St, Slidell, LA 70458 · <a data-phone href="tel:+19857810149">(985) 781-0149</a></p>
+ </div>
+</footer>
+<script src="../assets/config.js"></script>
+<script src="../assets/payfees.js"></script>
+<script src="../assets/pay.js"></script>
+</body>
+</html>

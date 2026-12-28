@@ -23,6 +23,11 @@
   <dl class="facts" id="facts"></dl>
   <p><button type="button" class="btn btn-ghost" id="readpdf">Read the lease (PDF)</button></p>
   <div id="signarea">
+   <div id="reqinit" hidden>
+    <h2>Initial the required clauses</h2>
+    <p>Please read each clause in the lease (use "Read the lease (PDF)"), then type your initials in each box. All seven are required before you can sign.</p>
+    <div id="reqinit-list"></div>
+   </div>
    <h2>Sign</h2>
    <p class="sig-tabs"><button type="button" class="btn btn-ghost" id="tab-typed" aria-pressed="true">Type my signature</button> <button type="button" class="btn btn-ghost" id="tab-drawn" aria-pressed="false">Draw my signature</button></p>
    <div class="field" id="typed-wrap"><label for="signame">Type your full name</label><input type="text" id="signame" maxlength="120" autocomplete="name"></div>

@@ -5,7 +5,27 @@
 (function () {
   "use strict";
   var S = window.SC, sb = S.sb, $ = S.$, el = S.el, C = S.config;
-  var st = { apps: [], units: [], res: [], editing: null, me: null };
+  var st = { apps: [], units: [], res: [], editing: null, me: null, props: [], drafts: null };
+  // Property filters (Dec 22 2026): houses tracked alongside the apartments.
+  function propName(id) { var p = st.props.filter(function (x) { return x.id === id; })[0]; return p ? p.name : ""; }
+  function unitProp(unitId) { var u = unitById(unitId); return u ? u.property_id : null; }
+  function fillProps() {
+    ["fprop-unit", "fprop"].forEach(function (id) {
+      var s = $(id); if (!s) return; var cur = s.value; s.textContent = ""; S.option(s, "", "All properties");
+      st.props.forEach(function (p) { S.option(s, p.id, p.name + (p.owning_entity ? "  (" + p.owning_entity + ")" : "")); });
+      s.value = cur;
+    });
+  }
+  function fillUnits() {
+    var us = $("unit"), cur = us.value, pf = $("fprop-unit") ? $("fprop-unit").value : "";
+    us.textContent = "";
+    var keep = unitById(cur);
+    st.units.filter(function (u) { return !pf || u.property_id === pf || u.id === cur; }).forEach(function (u) {
+      var pn = propName(u.property_id);
+      S.option(us, u.id, (pn && pn !== "Stone Creek Apartments" ? pn + "  ·  " : "") + unitText(u));
+    });
+    if (keep) us.value = cur;
+  }
   var LABEL = { draft: "Draft", sent: "Sent, not opened", viewed: "Opened by signer", signed: "Signed", declined: "Declined", canceled: "Canceled" };
   var EVENT = { draft_created: "Draft created", draft_edited: "Draft edited", pdf_opened_by_staff: "PDF opened by staff", sent_by_email: "Signing link emailed", resent_by_email: "Signing link emailed again",
     sent_by_link: "Signing link created (no email)", new_signing_link: "New signing link created", email_failed: "Email failed", opened_by_signer: "Opened by signer", lease_read_by_signer: "Lease PDF read by signer",
@@ -88,8 +108,8 @@
       var sel = $("app-pick"); sel.textContent = "";
       if (!st.apps.length) S.option(sel, "", "No applications yet");
       st.apps.forEach(function (a) { S.option(sel, a.id, "A-" + a.application_no + "  " + a.full_name + " (" + a.status.replace("_", " ") + ")"); });
-      var us = $("unit"); us.textContent = "";
-      st.units.forEach(function (u) { S.option(us, u.id, unitText(u)); });
+      fillUnits();
+      if (!st.props.length) sb.from("properties").select("id,name,owning_entity,sort_order").order("sort_order").then(function (p) { st.props = p.data || []; fillProps(); fillUnits(); drawList(); });
       st.res = (j.residents || []).map(function (x) {
         var u = unitById(x.unit_id);
         return Object.assign({}, x, { label: u ? S.unitLabel(u.building, u.unit_number) : "" });
@@ -156,14 +176,22 @@
   function badge(s) { return el("span", "badge " + (s === "signed" ? "approved" : s === "declined" || s === "canceled" ? "denied" : s === "viewed" ? "in_review" : "new"), LABEL[s] || s); }
   function loadList() {
     msg("listmsg", "Loading...");
-    return sb.from("lease_drafts").select("id, unit_id, application_id, resident_id, kind, unit_label, signer_name, signer_email, lease_date, start_date, end_date, monthly_rent, security_deposit, nonrefundable_deposit, prorate_amount, termination_fee, occupants, status, is_test, token_expires_at, draft_pdf_path, signed_pdf_path, signature_kind, signature_name, sent_at, viewed_at, signed_at, signer_ip, declined_at, decline_reason, countersigned_at, countersign_name, created_at").order("created_at", { ascending: false }).limit(100).then(function (r) {
+    return sb.from("lease_drafts").select("property_id, id, unit_id, application_id, resident_id, kind, unit_label, signer_name, signer_email, lease_date, start_date, end_date, monthly_rent, security_deposit, nonrefundable_deposit, prorate_amount, termination_fee, occupants, status, is_test, token_expires_at, draft_pdf_path, signed_pdf_path, signature_kind, signature_name, sent_at, viewed_at, signed_at, signer_ip, declined_at, decline_reason, countersigned_at, countersign_name, created_at").order("created_at", { ascending: false }).limit(100).then(function (r) {
       var ul = $("list"); ul.textContent = "";
       if (r.error) { msg("listmsg", "Could not load the list.", "err"); return; }
-      var f = $("lfilter").value;
-      var rows = r.data.filter(function (x) { return f === "all" || (f === "out" ? (x.status === "sent" || x.status === "viewed") : x.status === f); });
+      st.drafts = r.data; drawList();
+    });
+  }
+  function drawList() {
+    if (!st.drafts) return;
+    {
+      var r = { data: st.drafts };
+      var ul = $("list"); ul.textContent = "";
+      var f = $("lfilter").value, pf = $("fprop") ? $("fprop").value : "";
+      var rows = r.data.filter(function (x) { return (!pf || (x.property_id || unitProp(x.unit_id)) === pf) && (f === "all" || (f === "out" ? (x.status === "sent" || x.status === "viewed") : x.status === f)); });
       msg("listmsg", rows.length ? rows.length + (rows.length === 1 ? " lease" : " leases") : "No leases here yet.");
       rows.forEach(function (s) { ul.appendChild(card(s)); });
-    });
+    }
   }
   function card(s) {
     var li = el("li", "item");
@@ -267,6 +295,8 @@
     $("linkcopy").addEventListener("click", function () { if (navigator.clipboard) navigator.clipboard.writeText($("linktext").textContent).then(function () { msg("sendmsg", "Link copied.", "ok"); }); });
     $("refresh").addEventListener("click", loadList);
     $("lfilter").addEventListener("change", loadList);
+    if ($("fprop")) $("fprop").addEventListener("change", drawList);
+    if ($("fprop-unit")) $("fprop-unit").addEventListener("change", function () { fillUnits(); fillUnit(null, null); });
     loadForm().then(loadList);
     loadSw();
   });

@@ -9,6 +9,9 @@ window.SC_CONFIG = {
   // Cloudflare Turnstile SITE key (public). Cloudflare's always-pass test key for local trials: 1x00000000000000000000AA
   TURNSTILE_SITE_KEY: "0x4AAAAAAGhLOcmxi9gGpiDp",
 
+  // Online payments through Stripe Checkout. TEST MODE ONLY until Brian approves going live (needs live keys + a code change in the Edge Functions).
+  ONLINE_PAYMENTS: true,
+
   OFFICE_PHONE_DISPLAY: "(985) 781-0149",
   OFFICE_PHONE_TEL: "+19857810149",
   OFFICE_EMAIL: "rent@stonecreekapartmentsslidell.com",
@@ -18,10 +21,10 @@ window.SC_CONFIG = {
   SCREENING_URL: "",
   SCREENING_NAME: "",            // e.g. "TransUnion SmartMove"
   // Fees shown at the top of /apply/. "" hides a line. Both are due when you apply (Brian, Dec 9, 2026).
-  APPLICATION_FEE_TEXT: "$50 per applicant",
-  ADMIN_FEE_TEXT: "$25 per applicant",
-  // Extra line under the fees. Main: online pay is not live, so the office explains how to pay.
-  FEES_NOTE: "Both fees are due when you apply; the office will contact you to collect them.",
+  // stage1: both are paid together online (Stripe Checkout, two line items) after you submit. Amounts come from charge_types.
+  APPLICATION_FEE_TEXT: "$50 per applicant, due when you apply",
+  ADMIN_FEE_TEXT: "$25 per applicant, due when you apply",
+  FEES_NOTE: "You pay both online on Stripe's secure page right after you submit this form (see the notice below).",
   // After-hours emergency line on /maintenance/ (Brian, Dec 9, 2026: office line, answered by the answering service).
   // To switch services, change these three. {phone} becomes the tap-to-call link. "" for EMERGENCY_PHONE_DISPLAY hides the line.
   EMERGENCY_PHONE_DISPLAY: "(985) 781-0149",

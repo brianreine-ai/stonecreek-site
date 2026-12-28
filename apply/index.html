@@ -118,7 +118,7 @@
 
   <fieldset>
    <legend>Pets</legend>
-   <p class="hint">Pet fee: dogs $500, cats $300. Up to 2 pets, each under 25 lb. Pet interview and spay/neuter required.</p>
+   <p class="hint">Pet fee: dogs $500, cats $300. Up to 2 pets, each under 25 lb. Written approval, a pet interview, spay/neuter and a signed pet agreement are required.</p>
    <div id="pet_list"></div>
    <button type="button" class="small-btn" id="pet_add">+ Add a pet</button>
   </fieldset>
@@ -141,11 +141,21 @@
    <div class="field"><label for="comments" class="lab">Comments</label><textarea id="comments" maxlength="1500"></textarea></div>
   </fieldset>
 
+  <!-- La. R.S. 9:3258.1 application-fee notice. DRAFT WORDING: have the property attorney review before this page goes live. -->
+  <div id="lanotice" class="box" hidden>
+   <strong>Application fee notice (Louisiana R.S. 9:3258.1)</strong>
+   <ul>
+    <li><strong>Fee:</strong> the application fee is <strong id="lafee">$__</strong> per applicant. You pay it online on Stripe's secure page after you submit this form. It is not collected on this page.</li>
+    <li id="laadmin" hidden><strong>Administrative fee:</strong> <strong id="ladminfee">$__</strong> per applicant, also due when you apply. It is paid in the same online checkout as the application fee, so the total due when you apply is <strong id="latotal">$__</strong> per applicant.</li>
+    <li><strong>What we consider:</strong> in deciding whether to rent to you we consider credit scores and credit history, employment history and income, criminal history, and eviction records.</li>
+    <li><strong>Financial hardship statement:</strong> you may share, in good faith, a statement of 200 words or less explaining that you experienced financial hardship from a state or federally declared disaster or emergency, such as the COVID-19 pandemic or a hurricane, and how that hardship affected your credit, employment, or rental history. If you have one, type it in the Comments box above.</li>
+   </ul>
+  </div>
   <div id="screenbox" class="box" hidden></div>
 
   <fieldset>
    <legend>Agreement</legend>
-   <!-- DRAFT WORDING: have the Cypress attorney review before this page goes live. -->
+   <!-- DRAFT WORDING: have the property attorney review before this page goes live. -->
    <label class="check"><input type="checkbox" id="consent">
     <span>I certify that the information I gave is true and complete. I understand that Stone Creek Apartments may verify it, including with my current and past landlords and my employer. I understand that a credit, criminal and eviction screening through a separate screening company is a later step, with its own consent from me. Submitting this form does not guarantee approval or hold an apartment.</span></label>
   </fieldset>
@@ -194,6 +204,7 @@
 </footer>
 
 <script src="../assets/config.js"></script>
+<script src="../assets/payfees.js"></script>
 <script src="../assets/forms.js"></script>
 <script>
 (function(){
@@ -205,6 +216,18 @@
     if(C.ADMIN_FEE_TEXT)li+='<li><strong>Administrative fee:</strong> '+S.esc(C.ADMIN_FEE_TEXT)+'.</li>';
     f.innerHTML='<strong>Fees</strong><ul style="margin:6px 0 0;padding-left:20px">'+li+'</ul>'+(C.FEES_NOTE?'<p style="margin:6px 0 0">'+S.esc(C.FEES_NOTE)+'</p>':'');f.hidden=false}
   if(C.SCREENING_URL){var s=$('#screenbox');s.hidden=false;s.innerHTML='<strong>Next step after you submit:</strong> you will be sent to '+S.esc(C.SCREENING_NAME||'our screening company')+' to verify your identity and pay for your credit and background report. That is where Social Security numbers are handled, never on this page.'}
+
+  // Online application fee (Stripe, test mode). The amount comes from the database (public_app_fee), never from this page.
+  var feeCents=0,adminCents=0,payOn=!!C.ONLINE_PAYMENTS&&!!C.SUPABASE_URL;
+  function usd(c){return '$'+(c/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})}
+  if(payOn){
+    fetch(C.SUPABASE_URL.replace(/\/$/,'')+'/rest/v1/rpc/public_app_fee',{method:'POST',headers:{'content-type':'application/json',apikey:C.SUPABASE_PUBLISHABLE_KEY},body:'{}'})
+      .then(function(r){return r.ok?r.json():null}).then(function(d){
+        if(d&&d.cents>0){feeCents=d.cents;adminCents=d.admin_cents>0?d.admin_cents:0;$('#lafee').textContent=usd(d.cents);
+          if(adminCents){$('#ladminfee').textContent=usd(adminCents);$('#latotal').textContent=usd(feeCents+adminCents);$('#laadmin').hidden=false}
+          $('#lanotice').hidden=false}else{payOn=false}
+      }).catch(function(){payOn=false});
+  }
 
   var occ=S.repeater('occ_list','occ_tpl',8,'occ_add'),
       pet=S.repeater('pet_list','pet_tpl',4,'pet_add'),
@@ -240,6 +263,29 @@
       var d=$('#done');d.hidden=false;
       var next=C.SCREENING_URL?'<p><a class="btn btn-primary" href="'+S.esc(C.SCREENING_URL)+'" rel="noopener">Continue to screening</a></p>':'<p>We will contact you about the next step. You can also call <a data-phone href="tel:'+S.esc(C.OFFICE_PHONE_TEL)+'">'+S.esc(C.OFFICE_PHONE_DISPLAY)+'</a> or email <a href="mailto:'+S.esc(C.OFFICE_EMAIL)+'">'+S.esc(C.OFFICE_EMAIL)+'</a>.</p>';
       d.innerHTML='<h2>Thank you. We received your application.</h2><p>Your reference number is <strong>'+S.esc(r.reference)+'</strong>.</p>'+next;
+      if(payOn&&feeCents>0){
+        var pb=document.createElement('div');pb.className='box';
+        pb.innerHTML='<p><strong>Last step: pay '+(adminCents?S.esc(usd(feeCents+adminCents))+': the '+S.esc(usd(feeCents))+' application fee and the '+S.esc(usd(adminCents))+' administrative fee.':'the '+S.esc(usd(feeCents))+' application fee.')+'</strong> You will go to Stripe\'s secure page. We never see or store your card number.</p>';
+        var psum=document.createElement('div');psum.className='feesum';
+        if(window.SCFees){var fl=[['Application fee',feeCents]];if(adminCents)fl.push(['Administrative fee',adminCents]);window.SCFees.summary(psum,fl,'card');pb.appendChild(psum)}
+        var pc=document.createElement('p');pc.className='hint';pc.textContent='Paid by credit or debit card. No card processing fee is added.';pb.appendChild(pc);
+        var pbtn=document.createElement('button');pbtn.type='button';pbtn.className='btn btn-primary';pbtn.textContent=adminCents?'Pay application and administrative fees':'Pay application fee';
+        var pmsg=document.createElement('div');pmsg.className='err';pmsg.hidden=true;
+        pbtn.addEventListener('click',async function(){
+          pbtn.disabled=true;pmsg.hidden=true;
+          try{
+            var rr=await fetch(C.FUNCTIONS_URL.replace(/\/$/,'')+'/create-checkout',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({kind:'application_fee',application_ref:r.reference,email:payload.email,payment_method_choice:'card'})});
+            var dd={};try{dd=await rr.json()}catch(e){}
+            if(!rr.ok||!dd.url) throw new Error(dd.error||'We could not start the payment. Please call the office.');
+            location.href=dd.url;
+          }catch(e){pmsg.textContent=e.message;pmsg.hidden=false;pbtn.disabled=false}
+        });
+        pb.appendChild(pbtn);pb.appendChild(pmsg);
+        var more=document.createElement('p');more.className='hint';
+        more.innerHTML='If you leave before paying, you can come back later at <a href="../pay/">the payment page</a> with your reference number and email.';
+        pb.appendChild(more);
+        d.appendChild(pb);
+      }
       window.scrollTo({top:0,behavior:'smooth'});
     }catch(e){
       fail(e.message);

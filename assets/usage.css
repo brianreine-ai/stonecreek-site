@@ -1,0 +1,6 @@
+/* Staff usage (preview) */
+.utable{border-collapse:collapse;width:100%;font-size:.95rem;margin:6px 0 10px}
+.utable th,.utable td{border-bottom:1px solid var(--line,#ddd);padding:6px 8px;text-align:left;vertical-align:top}
+.utable thead th{background:#f3f6fb;font-weight:700}
+.uscroll{overflow-x:auto}
+#cards section.ocard{margin-bottom:14px}
