@@ -276,8 +276,14 @@ Deno.serve(async (req) => {
       if (!amt) return out(req, { error: "Type an amount between $1 and $20,000." }, 400);
       const { data: lease } = await db.from("leases").select("id, property_id, is_current").eq("id", leaseId).maybeSingle();
       if (!lease) return out(req, { error: "Lease not found." }, 404);
-      const { data: lr } = await db.from("lease_residents").select("resident_id, role, residents(full_name)").eq("lease_id", leaseId).order("role");
-      const first = (lr ?? [])[0] as unknown as { resident_id: string; residents: { full_name: string } | null } | undefined;
+      // Prefer the primary resident. Ordering by role puts "co_tenant" before "primary",
+      // which labeled the Dec 29, 2026 unit 400-01 staff link as the co-tenant.
+      const { data: lr } = await db.from("lease_residents").select("resident_id, role, residents(full_name)").eq("lease_id", leaseId).eq("role", "primary").limit(1);
+      let first = (lr ?? [])[0] as unknown as { resident_id: string; residents: { full_name: string } | null } | undefined;
+      if (!first) {
+        const { data: anyLr } = await db.from("lease_residents").select("resident_id, role, residents(full_name)").eq("lease_id", leaseId).order("role").limit(1);
+        first = (anyLr ?? [])[0] as unknown as { resident_id: string; residents: { full_name: string } | null } | undefined;
+      }
       const note = typeof b.description === "string" ? b.description.trim().slice(0, 120) : "";
       staffLink = true;
       row = {
