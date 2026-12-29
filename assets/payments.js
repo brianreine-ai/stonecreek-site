@@ -11,6 +11,27 @@
   var STATUS = { pending: "Not finished", processing: "Processing", succeeded: "Paid", failed: "Failed", expired: "Expired", refunded: "Refunded", partially_refunded: "Partly refunded" };
   var BADGE = { succeeded: "done", processing: "scheduled", pending: "new", failed: "denied", expired: "cancelled", refunded: "urgent", partially_refunded: "urgent" };
   function usd(c) { return S.money(c / 100); }
+  function leaseOf(r) {
+    if (!r || !r.lease_id) return null;
+    for (var i = 0; i < leases.length; i++) if (leases[i].lease_id === r.lease_id) return leases[i];
+    return null;
+  }
+  // Staff links are for the lease picked on this page, which shows the primary resident.
+  // Older links stored the co-tenant because create-checkout ordered residents by role name.
+  function displayName(r) {
+    var l = r.initiated_by === "staff" ? leaseOf(r) : null;
+    if (l && l.primary_resident) return l.primary_resident;
+    return r.payer_name || "";
+  }
+  function whoText(r) {
+    var l = leaseOf(r);
+    var unit = l ? S.unitLabel(l.building, l.unit_number) : "";
+    var name = displayName(r);
+    var who = unit && name ? unit + " · " + name : (name || unit || "");
+    if (!isFinance && r.payer_email) who += (who ? " · " : "") + r.payer_email;
+    return who;
+  }
+
   function cell(v) { var s = v == null ? "" : String(v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; }
 
   function render() {
@@ -19,8 +40,8 @@
       if (fs && r.status !== fs) return false;
       if (fk && r.kind !== fk) return false;
       var hay = isFinance
-        ? [r.payer_name, r.stripe_payment_intent_id, r.stripe_checkout_session_id, r.description]
-        : [r.payer_name, r.payer_email, r.stripe_payment_intent_id, r.stripe_checkout_session_id, r.description];
+        ? [whoText(r), r.payer_name, r.stripe_payment_intent_id, r.stripe_checkout_session_id, r.description]
+        : [whoText(r), r.payer_name, r.payer_email, r.stripe_payment_intent_id, r.stripe_checkout_session_id, r.description];
       if (q && hay.join(" ").toLowerCase().indexOf(q) < 0) return false;
       return true;
     });
@@ -37,8 +58,7 @@
     list.forEach(function (r) {
       var tr = el("tr");
       tr.appendChild(el("td", "", S.when(r.paid_at || r.created_at)));
-      var whoText = isFinance ? (r.payer_name || "") : ((r.payer_name || "") + (r.payer_email ? " · " + r.payer_email : ""));
-      tr.appendChild(el("td", "wrapnote", whoText));
+      tr.appendChild(el("td", "wrapnote", whoText(r)));
       tr.appendChild(el("td", "", (KIND[r.kind] || r.kind) + (r.initiated_by === "staff" ? " (staff link)" : "")));
       tr.appendChild(el("td", "num", usd(r.amount_cents) + (r.amount_refunded_cents ? " (refunded " + usd(r.amount_refunded_cents) + ")" : "")));
       tr.appendChild(el("td", "num", r.processing_fee_cents ? usd(r.processing_fee_cents) : ""));
@@ -54,8 +74,8 @@
   function load() {
     var table = isFinance ? "stripe_payments_finance" : "stripe_payments";
     var cols = isFinance
-      ? "id, created_at, paid_at, kind, description, amount_cents, amount_refunded_cents, processing_fee_cents, status, method, livemode, initiated_by, payer_name, stripe_payment_intent_id, stripe_checkout_session_id, failure_message, is_preview"
-      : "id, created_at, paid_at, kind, description, amount_cents, amount_refunded_cents, processing_fee_cents, status, method, livemode, initiated_by, payer_name, payer_email, stripe_payment_intent_id, stripe_checkout_session_id, failure_message, is_preview";
+      ? "id, created_at, paid_at, kind, description, amount_cents, amount_refunded_cents, processing_fee_cents, status, method, livemode, initiated_by, payer_name, lease_id, stripe_payment_intent_id, stripe_checkout_session_id, failure_message, is_preview"
+      : "id, created_at, paid_at, kind, description, amount_cents, amount_refunded_cents, processing_fee_cents, status, method, livemode, initiated_by, payer_name, payer_email, lease_id, stripe_payment_intent_id, stripe_checkout_session_id, failure_message, is_preview";
     (window.SCNav ? window.SCNav.pvq : function (q) { return q; })(sb.from(table).select(cols))
       .order("created_at", { ascending: false }).limit(1000).then(function (r) {
         if (r.error) { $("msg").textContent = "Could not load payments."; return; }
@@ -73,6 +93,7 @@
         ps.addEventListener("change", fillPicker);
       }
       fillPicker();
+      if (rows.length) render();
     });
   }
 
